@@ -1,0 +1,13 @@
+Muse Hub
+Copyright (c) henset11 and contributors
+
+Muse Hub is a fork of Muse Switcher:
+  https://github.com/lucaisgrowing/muse-switcher
+  Commit: 46ce87505a76954592283455c0cce5c3f9fbde7d (v1.7.5, 2026-12-12)
+  Original author: lucaisgrowing
+
+Muse Switcher is licensed under the MIT License. The full license text is
+preserved in the LICENSE file in this repository, as required by that license.
+
+Changes made in this fork (rebranding to Muse Hub and security hardening)
+are described in README.md ("Perubahan dari upstream") and SECURITY.md.
