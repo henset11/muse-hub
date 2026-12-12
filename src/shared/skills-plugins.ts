@@ -30,52 +30,52 @@ export const BUILTIN_SKILL_PRESETS: Array<{
 }> = [
   {
     id: "preset-concise-zh",
-    name: "极致简洁中文",
+    name: "Bahasa Indonesia super ringkas",
     slug: "concise",
-    description: "约束回复直接给结论和关键点，禁止寒暄和铺垫。",
-    category: "通用",
+    description: "Memaksa balasan langsung ke kesimpulan dan poin kunci, tanpa basa-basi atau pembuka.",
+    category: "Umum",
     scope: "global",
-    content: "统一使用简体中文回复；直接给结论、关键依据和可执行方案，禁止客套和冗余铺垫。",
+    content: "Selalu balas dalam Bahasa Indonesia; langsung berikan kesimpulan, dasar utama, dan solusi yang dapat diterapkan, tanpa basa-basi atau pembuka bertele-tele.",
   },
   {
     id: "preset-arch-review",
-    name: "架构与风险评审",
+    name: "Tinjauan arsitektur & risiko",
     slug: "arch-review",
-    description: "从稳定性、边界情况、安全性和性能四个维度输出意见。",
-    category: "工程",
+    description: "Memberikan pendapat dari empat sisi: stabilitas, kasus batas, keamanan, dan kinerja.",
+    category: "Rekayasa",
     scope: "global",
     content:
-      "分析技术方案时优先检查边界情况、并发竞争、权限安全与资源占用，明确指出取舍、潜在风险和可落地的修复建议。",
+      "Saat menganalisis solusi teknis, periksa dulu kasus batas, persaingan konkurensi, keamanan izin, dan pemakaian sumber daya; tunjukkan dengan jelas trade-off, risiko potensial, dan saran perbaikan yang dapat diterapkan.",
   },
   {
     id: "preset-fact-check",
-    name: "交叉事实核查",
+    name: "Pemeriksaan fakta silang",
     slug: "fact-check",
-    description: "要求先指出前序发言或前提中的漏洞，再补充新结论。",
-    category: "评审",
+    description: "Meminta menunjukkan dulu celah pada pernyataan atau premis sebelumnya, baru menambah kesimpulan baru.",
+    category: "Tinjauan",
     scope: "group_chat",
     content:
-      "若共享上下文或前序成员发言存在事实错误、逻辑矛盾、假设漏洞或遗漏，请先逐条指出并修正，再给出补充判断。",
+      "Jika konteks bersama atau pernyataan anggota sebelumnya mengandung kesalahan fakta, pertentangan logika, celah asumsi, atau kelalaian, tunjukkan dan perbaiki satu per satu dulu, baru berikan penilaian tambahan.",
   },
   {
     id: "preset-deep-research",
-    name: "深度调研报告",
+    name: "Laporan riset mendalam",
     slug: "research",
-    description: "结构化输出背景、多维对比表、核心结论与来源标注。",
-    category: "调研",
+    description: "Keluaran terstruktur: latar belakang, tabel perbandingan multidimensi, kesimpulan inti, dan penanda sumber.",
+    category: "Riset",
     scope: "global",
     content:
-      "请以结构化调研报告格式回答：1) 核心结论摘要（3条以内）；2) 关键维度对比表；3) 风险与盲区；4) 推荐下一步行动。",
+      "Jawablah dalam format laporan riset terstruktur: 1) ringkasan kesimpulan inti (maksimal 3 poin); 2) tabel perbandingan dimensi kunci; 3) risiko dan titik buta; 4) langkah berikutnya yang direkomendasikan.",
   },
   {
     id: "preset-code-refactor",
-    name: "代码重构专家",
+    name: "Ahli refaktor kode",
     slug: "refactor",
-    description: "聚焦可读性、模块化、类型安全与最小变更原则。",
-    category: "工程",
+    description: "Fokus pada keterbacaan, modularitas, keamanan tipe, dan prinsip perubahan minimal.",
+    category: "Rekayasa",
     scope: "muse_chat",
     content:
-      "审查或重构代码时遵循最小变更原则：优先消除隐蔽 bug、边界漏洞和重复逻辑，保持接口向后兼容，并附上关键改动说明与测试建议。",
+      "Saat meninjau atau merefaktor kode, ikuti prinsip perubahan minimal: utamakan menghilangkan bug tersembunyi, celah batas, dan logika berulang, jaga kompatibilitas antarmuka ke belakang, serta sertakan penjelasan perubahan kunci dan saran pengujian.",
   },
 ];
 
@@ -83,10 +83,10 @@ export function createDefaultBuiltinPlugins(nowMs = Date.now()): PluginRecord[] 
   return [
     {
       id: "builtin-auto-approve",
-      name: "工具权限自动审批",
+      name: "Persetujuan otomatis izin alat",
       version: "1.0.0",
       description:
-        "自动识别 Muse 页面中的工具/命令单次授权弹窗并点击「允许」，严格拦截删除、退出登录、支付、改密等高危操作。",
+        "Mengenali otomatis popup otorisasi sekali pakai untuk alat/perintah di halaman Muse dan mengklik \"Izinkan\", sambil memblokir ketat tindakan berisiko tinggi seperti menghapus, keluar, membayar, dan mengganti kata sandi.",
       author: "Muse Hub",
       builtin: true,
       enabled: false,
@@ -100,10 +100,10 @@ export function createDefaultBuiltinPlugins(nowMs = Date.now()): PluginRecord[] 
     },
     {
       id: "builtin-quick-skill-palette",
-      name: "页内 Skill 快捷指令 (/slash)",
+      name: "Perintah cepat Skill di halaman (/slash)",
       version: "1.0.0",
       description:
-        "在 Muse 对话框中输入 / 触发全局 Skill 与插件快捷指令补全，一键展开技能模板，并支持右上角快速注入。",
+        "Ketik / di kotak dialog Muse untuk memicu pelengkapan otomatis perintah cepat Skill global dan plugin, mengembangkan templat skill sekali klik, dengan injeksi cepat di kanan atas.",
       author: "Muse Hub",
       builtin: true,
       enabled: true,
@@ -115,24 +115,24 @@ export function createDefaultBuiltinPlugins(nowMs = Date.now()): PluginRecord[] 
       slashCommands: [
         {
           command: "summary",
-          title: "总结要点",
-          description: "将当前内容提炼为 3-5 条核心结论",
-          template: "请将以下内容提炼为 3~5 条核心结论，并列出待办事项：\n\n{{input}}",
+          title: "Ringkasan poin",
+          description: "Menyaring isi saat ini menjadi 3-5 kesimpulan inti",
+          template: "Saring isi berikut menjadi 3~5 kesimpulan inti dan daftar hal yang perlu dilakukan:\n\n{{input}}",
         },
         {
           command: "translate",
-          title: "中英互译（信达雅）",
-          description: "自动识别语言并给出自然流畅的译文",
-          template: "请将以下内容自然流畅地翻译（中文翻英文，其他语言翻简体中文），保留术语准确性：\n\n{{input}}",
+          title: "Terjemahan Indonesia–Inggris",
+          description: "Mengenali bahasa otomatis dan memberikan terjemahan yang alami dan lancar",
+          template: "Terjemahkan isi berikut secara alami dan lancar (Bahasa Indonesia ke Inggris, bahasa lain ke Bahasa Indonesia), jaga ketepatan istilah:\n\n{{input}}",
         },
       ],
       updatedAtMs: nowMs,
     },
     {
       id: "builtin-conversation-exporter",
-      name: "Muse 对话导出 Markdown",
+      name: "Ekspor percakapan Muse ke Markdown",
       version: "1.0.0",
-      description: "一键提取当前 Muse 会话的完整消息记录，导出为结构化 Markdown 文件或复制到剪贴板。",
+      description: "Mengambil seluruh riwayat pesan sesi Muse saat ini sekali klik, mengekspornya sebagai file Markdown terstruktur atau menyalinnya ke papan klip.",
       author: "Muse Hub",
       builtin: true,
       enabled: true,
@@ -145,9 +145,9 @@ export function createDefaultBuiltinPlugins(nowMs = Date.now()): PluginRecord[] 
     },
     {
       id: "builtin-custom-theme-css",
-      name: "Muse 页面布局与样式增强",
+      name: "Peningkatan tata letak & gaya halaman Muse",
       version: "1.0.0",
-      description: "向 Muse 页面安全注入自定义 CSS（如宽屏对话、紧凑排版、隐藏冗余横幅等）。",
+      description: "Menyuntikkan CSS kustom dengan aman ke halaman Muse (mis. percakapan layar lebar, tata letak ringkas, menyembunyikan banner berlebih).",
       author: "Muse Hub",
       builtin: true,
       enabled: false,
@@ -157,14 +157,14 @@ export function createDefaultBuiltinPlugins(nowMs = Date.now()): PluginRecord[] 
         maxWidthPx: 1080,
       },
       customCss:
-        "/* Muse 宽屏阅读增强 */\nmain [class*='max-w-'] { max-width: 1080px !important; }",
+        "/* Peningkatan baca layar lebar Muse */\nmain [class*='max-w-'] { max-width: 1080px !important; }",
       updatedAtMs: nowMs,
     },
     {
       id: "builtin-quota-keepalive",
-      name: "后台保活与额度自动巡检",
+      name: "Jaga aktif latar & pemeriksaan kuota otomatis",
       version: "1.0.0",
-      description: "定时检测已登录 Muse 账号的会话有效性与订阅/额外额度，支持同代理防限流隔离。",
+      description: "Secara berkala memeriksa validitas sesi dan kuota langganan/tambahan akun Muse yang masuk, mendukung isolasi anti-batas untuk proksi yang sama.",
       author: "Muse Hub",
       builtin: true,
       enabled: true,
@@ -210,19 +210,19 @@ export function ensureBuiltinPlugins(existing: PluginRecord[]): PluginRecord[] {
  * name: Code Review
  * description: Review PRs carefully
  * slug: code-review
- * category: 工程
+ * category: Rekayasa
  * scope: global
  * ---
  * # Instructions ...
  */
 export function parseSkillMarkdown(
   raw: string,
-  fallbackName = "未命名技能",
+  fallbackName = "Skill tanpa nama",
   sourcePath: string | null = null
 ): Omit<SkillRecord, "id" | "updatedAtMs"> {
   const text = raw.replace(/^\uFEFF/, "").trim();
   if (!text) {
-    throw new Error("SKILL.md 内容为空");
+    throw new Error("Isi SKILL.md kosong");
   }
 
   let frontmatter: Record<string, string> = {};
@@ -255,14 +255,14 @@ export function parseSkillMarkdown(
   name = name.slice(0, 48);
 
   const description = (frontmatter.description || "").trim().slice(0, 160);
-  const category = (frontmatter.category || "自定义").trim().slice(0, 24);
+  const category = (frontmatter.category || "Kustom").trim().slice(0, 24);
   const rawScope = (frontmatter.scope || "global").trim().toLowerCase();
   const scope: SkillScope =
     rawScope === "muse_chat" || rawScope === "group_chat" ? rawScope : "global";
   const slug = slugifySkillName(frontmatter.slug || name);
   const content = body.slice(0, 6000);
   if (!content) {
-    throw new Error(`技能「${name}」缺少指令正文`);
+    throw new Error(`Skill "${name}" tidak memiliki isi instruksi`);
   }
 
   return {
@@ -319,14 +319,14 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
   try {
     parsed = JSON.parse(rawJson.trim());
   } catch (err) {
-    throw new Error(`插件 JSON 语法无效: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Sintaks JSON plugin tidak valid: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("插件清单必须是 JSON 对象");
+    throw new Error("Manifes plugin harus berupa objek JSON");
   }
   const obj = parsed as Record<string, unknown>;
   const name = typeof obj.name === "string" ? obj.name.trim().slice(0, 48) : "";
-  if (!name) throw new Error("插件缺少有效的 name 字段");
+  if (!name) throw new Error("Plugin tidak memiliki kolom name yang valid");
 
   const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
   const id =
@@ -336,7 +336,7 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
 
   const version = typeof obj.version === "string" && obj.version.trim() ? obj.version.trim().slice(0, 24) : "1.0.0";
   const description = typeof obj.description === "string" ? obj.description.trim().slice(0, 240) : "";
-  const author = typeof obj.author === "string" && obj.author.trim() ? obj.author.trim().slice(0, 48) : "自定义";
+  const author = typeof obj.author === "string" && obj.author.trim() ? obj.author.trim().slice(0, 48) : "Kustom";
 
   const rawCat = typeof obj.category === "string" ? obj.category.trim().toLowerCase() : "bundle";
   const category: PluginRecord["category"] =
@@ -382,13 +382,13 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
       try {
         parsedUrl = new URL(wUrl);
       } catch {
-        throw new Error(`Webhook「${wName}」URL 格式无效`);
+        throw new Error(`Format URL webhook "${wName}" tidak valid`);
       }
       const isLocalHttp =
         parsedUrl.protocol === "http:" &&
         ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedUrl.hostname.toLowerCase());
       if (parsedUrl.protocol !== "https:" && !isLocalHttp) {
-        throw new Error(`Webhook「${wName}」仅允许 https:// 或本机 http://localhost`);
+        throw new Error(`Webhook "${wName}" hanya mengizinkan https:// atau http://localhost lokal`);
       }
       const method = String(wh.method ?? "POST").toUpperCase() === "GET" ? "GET" : "POST";
       const insertRaw = String(wh.insertMode ?? "append_composer");
@@ -438,7 +438,7 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
   }
 
   if (!customCss && slashCommands.length === 0 && webhooks.length === 0 && bundledSkills.length === 0) {
-    throw new Error("自定义插件至少需包含 customCss、slashCommands、webhooks 或 bundledSkills 之一");
+    throw new Error("Plugin kustom harus berisi setidaknya salah satu dari customCss, slashCommands, webhooks, atau bundledSkills");
   }
 
   return {
@@ -465,28 +465,28 @@ export function validateAndNormalizePluginManifest(rawJson: string): PluginRecor
 export const SAMPLE_CUSTOM_PLUGIN_MANIFEST = JSON.stringify(
   {
     id: "muse-dev-toolkit",
-    name: "Muse 开发者效率套件",
+    name: "Paket produktivitas pengembang Muse",
     version: "1.0.0",
     author: "Community",
     category: "bundle",
-    description: "包含代码审查快捷指令、紧凑阅读 CSS 以及 PR 评审技能包。",
-    customCss: "/* 更紧凑的对话行高 */\nmain p { line-height: 1.62; }",
+    description: "Berisi perintah cepat tinjauan kode, CSS baca ringkas, dan paket skill tinjauan PR.",
+    customCss: "/* Tinggi baris percakapan lebih ringkas */\nmain p { line-height: 1.62; }",
     slashCommands: [
       {
         command: "pr-review",
-        title: "PR 变更审查",
-        description: "按严重度输出 Code Review 意见",
+        title: "Tinjauan perubahan PR",
+        description: "Keluarkan pendapat code review berdasarkan tingkat keparahan",
         template:
-          "请审查以下代码变更，按 [阻塞问题 / 潜在风险 / 风格建议] 分类输出，并给出修复代码：\n\n{{input}}",
+          "Tinjau perubahan kode berikut, keluarkan berdasarkan kategori [Masalah pemblokir / Risiko potensial / Saran gaya], dan berikan kode perbaikannya:\n\n{{input}}",
       },
     ],
     bundledSkills: [
       {
-        name: "严格类型检查思维",
+        name: "Pola pikir pemeriksaan tipe ketat",
         slug: "strict-types",
-        description: "回答编程问题时显式校验空值、错误路径与边界类型。",
-        category: "工程",
-        content: "编写或分析代码时，显式检查 null/undefined、异步异常和并发竞态，不省略错误处理。",
+        description: "Saat menjawab pertanyaan pemrograman, periksa secara eksplisit nilai kosong, jalur kesalahan, dan tipe batas.",
+        category: "Rekayasa",
+        content: "Saat menulis atau menganalisis kode, periksa secara eksplisit null/undefined, pengecualian asinkron, dan persaingan konkurensi; jangan lewatkan penanganan kesalahan.",
       },
     ],
   },

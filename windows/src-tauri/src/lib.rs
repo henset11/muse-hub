@@ -25,7 +25,7 @@ async fn muse_dispatch(
   args: Vec<Value>,
 ) -> Result<Value, String> {
   if webview.label() != "manager" {
-    return Err("仅主管理视图可调用本地桥接".into());
+    return Err("Hanya tampilan pengelolaan utama yang dapat memanggil jembatan lokal".into());
   }
   mgr.dispatch(&app, &method, args).await
 }
@@ -49,9 +49,9 @@ pub fn run() {
   tauri::Builder::default()
     .manage(Arc::clone(&mgr))
     .setup(move |app| {
-      let show_item = MenuItemBuilder::with_id("tray_toggle", "显示 / 隐藏 Muse Hub").build(app)?;
-      let upd_item = MenuItemBuilder::with_id("tray_update", "检查更新…").build(app)?;
-      let quit_item = MenuItemBuilder::with_id("tray_quit", "退出 Muse Hub").build(app)?;
+      let show_item = MenuItemBuilder::with_id("tray_toggle", "Tampilkan / Sembunyikan Muse Hub").build(app)?;
+      let upd_item = MenuItemBuilder::with_id("tray_update", "Periksa pembaruan…").build(app)?;
+      let quit_item = MenuItemBuilder::with_id("tray_quit", "Keluar dari Muse Hub").build(app)?;
       let tray_menu = MenuBuilder::new(app)
         .item(&show_item)
         .item(&upd_item)

@@ -124,8 +124,11 @@ function applyDynamicAvatarAccent(): void {
   img.src = src;
 }
 
-function bi(zh: string, en: string): string {
-  return resolveLang(languagePref) === "en-US" ? en : zh;
+// bi(id, en): first argument is Bahasa Indonesia (default); English only when
+// the resolved language is en-US. zh-CN falls back to Indonesian for these
+// inline strings (full zh-CN text lives in the i18n dictionary).
+function bi(id: string, en: string): string {
+  return resolveLang(languagePref) === "en-US" ? en : id;
 }
 
 function saveSharedCapabilities(): void {
@@ -144,8 +147,8 @@ function mergeSharedCapabilities(incoming: SharedCapabilityItem[]): number {
     );
     if (idx >= 0) {
       const prev = sharedCapabilities[idx];
-      const mergedSynced = Array.from(new Set([...prev.syncedAccountIds, ...item.syncedAccountIds]));
-      sharedCapabilities[idx] = { ...prev, ...item, id: prev.id, syncedAccountIds: mergedSynced };
+      const mergedSynced = Array.from(new Set([...prev.syncedAccountIds,...item.syncedAccountIds]));
+      sharedCapabilities[idx] = {...prev,...item, id: prev.id, syncedAccountIds: mergedSynced };
     } else {
       sharedCapabilities.unshift(item);
     }
@@ -306,88 +309,88 @@ function diagnoseRelayLogText(raw: string): {
   if (/Could not detect a directory containing static files/i.test(txt)) {
     return {
       status: "err",
-      title: "部署目录或命令不对（误触发了静态网站检测）",
-      reason: "你在错误的目录下执行了部署命令（没有读到 relay-worker/wrangler.toml），导致 Wrangler 误以为你要部署一个静态网页。",
-      solution: "请先 cd 进入仓库里的 relay-worker 文件夹，再执行 npx wrangler deploy（不要用 pages deploy）。",
+      title: "Folder atau perintah deploy salah (memicu deteksi situs statis)",
+      reason: "Anda menjalankan perintah deploy di folder yang salah (relay-worker/wrangler.toml tidak terbaca), sehingga Wrangler mengira Anda men-deploy halaman web statis.",
+      solution: "Masuk dulu dengan cd ke folder relay-worker di repositori, lalu jalankan npx wrangler deploy (jangan pakai pages deploy).",
       fixCommand: "cd relay-worker && npx wrangler deploy",
     };
   }
   if (/new_sqlite_classes|must use.*sqlite|Durable Objects.*free plan|10097/i.test(txt)) {
     return {
       status: "err",
-      title: "Cloudflare 免费版需使用 SQLite Durable Object 迁移",
-      reason: "免费账号部署 Durable Objects 必须使用 new_sqlite_classes（本仓库最新版本已内置此配置）。",
-      solution: "请确保拉取了最新的 relay-worker/wrangler.toml，并在 relay-worker 目录重新执行部署。",
+      title: "Paket gratis Cloudflare wajib memakai migrasi SQLite Durable Object",
+      reason: "Akun gratis yang men-deploy Durable Objects harus memakai new_sqlite_classes (versi terbaru repositori ini sudah menyertakan konfigurasi itu).",
+      solution: "Pastikan relay-worker/wrangler.toml terbaru sudah diambil, lalu deploy ulang dari folder relay-worker.",
       fixCommand: "cd relay-worker && npx wrangler deploy",
     };
   }
   if (/workers\.dev subdomain|register a workers\.dev|10063/i.test(txt)) {
     return {
       status: "warn",
-      title: "Cloudflare 账号尚未开通 workers.dev 子域名",
-      reason: "新注册的 Cloudflare 账号首次部署 Worker 前，需要先在网页后台免费领取一个 workers.dev 子域名。",
-      solution: "打开 dash.cloudflare.com → 左侧「Workers & Pages」→ 按提示设置一次免费子域名，然后重新运行部署命令即可。",
+      title: "Akun Cloudflare belum mengaktifkan subdomain workers.dev",
+      reason: "Akun Cloudflare baru harus mengambil subdomain workers.dev gratis di dashboard web sebelum pertama kali men-deploy Worker.",
+      solution: "Buka dash.cloudflare.com → menu kiri “Workers & Pages” → atur subdomain gratis sekali sesuai petunjuk, lalu jalankan ulang perintah deploy.",
       fixCommand: "cd relay-worker && npx wrangler deploy",
     };
   }
   if (/Authentication error|not logged in|CLOUDFLARE_API_TOKEN|10000|Unable to authenticate/i.test(txt)) {
     return {
       status: "err",
-      title: "尚未登录 Cloudflare 账号或登录已过期",
-      reason: "终端里的 Wrangler 没有拿到 Cloudflare 授权令牌。",
-      solution: "先运行登录命令在浏览器点「Allow」授权，再执行部署。",
+      title: "Belum login ke akun Cloudflare atau sesi login sudah kedaluwarsa",
+      reason: "Wrangler di terminal belum menerima token otorisasi Cloudflare.",
+      solution: "Jalankan perintah login dulu, klik “Allow” di browser untuk memberi otorisasi, lalu deploy.",
       fixCommand: "cd relay-worker && npx wrangler login && npx wrangler deploy",
     };
   }
   if (/Missing entry-point|No wrangler\.(toml|json)|Could not resolve.*index\.js/i.test(txt)) {
     return {
       status: "err",
-      title: "当前目录缺少中继配置文件（wrangler.toml）",
-      reason: "终端没有处于 relay-worker 目录内。",
-      solution: "请先进入 muse-switcher 仓库的 relay-worker 目录再执行部署。",
+      title: "Folder saat ini tidak memiliki file konfigurasi relay (wrangler.toml)",
+      reason: "Terminal tidak berada di dalam folder relay-worker.",
+      solution: "Masuk dulu ke folder relay-worker di repositori muse-hub, lalu jalankan deploy.",
       fixCommand: "cd relay-worker && npx wrangler deploy",
     };
   }
   if (/ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|certificate/i.test(txt)) {
     return {
       status: "err",
-      title: "终端网络无法连接 Cloudflare 接口",
-      reason: "当前终端未走代理，或本地网络屏蔽了 api.cloudflare.com。",
-      solution: "请在终端开启代理环境变量（HTTPS_PROXY）或开启系统增强模式后重试部署。",
+      title: "Jaringan terminal tidak dapat terhubung ke API Cloudflare",
+      reason: "Terminal saat ini tidak memakai proxy, atau jaringan lokal memblokir api.cloudflare.com.",
+      solution: "Aktifkan variabel lingkungan proxy (HTTPS_PROXY) di terminal atau mode peningkatan sistem, lalu coba deploy lagi.",
     };
   }
   if (/Uploaded|Published|Deployed/i.test(txt) && extractedUrl) {
     return {
       status: "ok",
-      title: "日志显示已部署成功！正在自动为你实测连通性…",
-      reason: `已从日志中识别到中继地址：${extractedUrl}`,
-      solution: "已自动填入上方输入框并开始实测 /health 与加密通道握手，请看上方检测结果。",
+      title: "Log menunjukkan deploy berhasil! Menguji konektivitas secara otomatis…",
+      reason: `Alamat relay terdeteksi dari log: ${extractedUrl}`,
+      solution: "Sudah diisi otomatis ke kolom di atas dan mulai menguji /health serta handshake kanal terenkripsi; lihat hasil pemeriksaan di atas.",
       extractedUrl,
     };
   }
   if (extractedUrl) {
     return {
       status: "ok",
-      title: "已识别到中继地址，正在自动实测是否可用…",
-      reason: `识别到地址：${extractedUrl}`,
-      solution: "已自动填入上方输入框并开始 3 项连通性自检，几秒后就能看到到底好没好。",
+      title: "Alamat relay terdeteksi, menguji ketersediaannya secara otomatis…",
+      reason: `Alamat terdeteksi: ${extractedUrl}`,
+      solution: "Sudah diisi otomatis ke kolom di atas dan mulai 3 pemeriksaan konektivitas; dalam beberapa detik hasilnya terlihat.",
       extractedUrl,
     };
   }
   if (/ERROR|✘|failed|Exception|TypeError/i.test(txt)) {
     return {
       status: "err",
-      title: "检测到终端报错",
-      reason: "这条日志包含错误输出，尚未完成 Worker 部署。",
-      solution: "请确认：1) Node.js >= 18；2) 终端当前目录是 relay-worker；3) 已运行 npx wrangler login 登录 Cloudflare。",
+      title: "Error terminal terdeteksi",
+      reason: "Log ini berisi output error; deploy Worker belum selesai.",
+      solution: "Pastikan: 1) Node.js >= 18; 2) folder terminal saat ini adalah relay-worker; 3) sudah menjalankan npx wrangler login untuk login ke Cloudflare.",
       fixCommand: "cd relay-worker && npx wrangler login && npx wrangler deploy",
     };
   }
   return {
     status: "warn",
-    title: "未识别到具体错误或中继域名",
-    reason: "你可以粘贴完整的终端输出（含报错行或 workers.dev 网址），或直接在上方输入中继地址点「测试中继」。",
-    solution: "标准一键部署命令如下：",
+    title: "Error spesifik atau domain relay tidak terdeteksi",
+    reason: "Anda dapat menempel output terminal lengkap (termasuk baris error atau URL workers.dev), atau langsung memasukkan alamat relay di atas lalu klik “Tes Relay”.",
+    solution: "Perintah deploy standar satu klik adalah sebagai berikut:",
     fixCommand: "cd relay-worker && npx wrangler login && npx wrangler deploy",
   };
 }
@@ -399,7 +402,7 @@ function makeQrSvg(text: string): string {
     qr.make();
     return qr.createSvgTag({ scalable: true, margin: 2 });
   } catch {
-    return `<div class="hint-text">二维码生成失败</div>`;
+    return `<div class="hint-text">Gagal membuat kode QR</div>`;
   }
 }
 
@@ -437,11 +440,11 @@ function maybeAutoPromptUpdate(snap: ManagerSnapshot | null): void {
 
 function esc(s: unknown): string {
   return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+   .replace(/&/g, "&amp;")
+   .replace(/</g, "&lt;")
+   .replace(/>/g, "&gt;")
+   .replace(/"/g, "&quot;")
+   .replace(/'/g, "&#39;");
 }
 
 function showToast(text: string, isError = false): void {
@@ -496,9 +499,9 @@ function memberId(k: MemberKey): string {
 function resolveMemberName(k: MemberKey): string {
   if (!snapshot) return k.id;
   if (k.kind === "muse") {
-    return snapshot.accounts.find((a) => a.id === k.id)?.alias || "已删除 Muse 账号";
+    return snapshot.accounts.find((a) => a.id === k.id)?.alias || "Akun Muse terhapus";
   }
-  return snapshot.externalAgents.find((e) => e.id === k.id)?.name || "外部 Agent";
+  return snapshot.externalAgents.find((e) => e.id === k.id)?.name || "Agent Eksternal";
 }
 
 function getActiveGroup(): GroupChatRecord | null {
@@ -536,16 +539,16 @@ function summarizeDownloads(items: DownloadItemRecord[] | undefined) {
     ? `${formatDownloadSize(received)} / ${formatDownloadSize(total)}`
     : received > 0
       ? `${formatDownloadSize(received)}`
-      : "准备中…";
+      : "Menyiapkan…";
   return { list, active, done, received, total, hasKnownTotal, pct, metaText };
 }
 
 function renderSidebarDownloadPill(): string {
   const summary = summarizeDownloads(snapshot?.downloads);
   if (summary.active.length > 0) {
-    const label = `${summary.active.length} 个文件`;
+    const label = `${summary.active.length} file`;
     return `
-      <button class="dl-pill" id="btn-open-downloads-modal" title="查看下载进度与文件">
+      <button class="dl-pill" id="btn-open-downloads-modal" title="Lihat progres unduhan dan file">
         <span class="dl-pill-count">${esc(label)}</span>
         <span class="dl-pill-meta" data-dl-pill-meta="1">${esc(summary.metaText)}</span>
         <span class="dl-pill-chev" aria-hidden="true">
@@ -560,9 +563,9 @@ function renderSidebarDownloadPill(): string {
   if (summary.done.length > 0) {
     const latest = summary.done[0];
     return `
-      <button class="dl-pill done" id="btn-open-downloads-modal" title="查看最近下载的文件">
+      <button class="dl-pill done" id="btn-open-downloads-modal" title="Lihat file yang baru diunduh">
         <span class="dl-pill-dot"></span>
-        <span class="dl-pill-count">已保存 ${summary.done.length} 个</span>
+        <span class="dl-pill-count">${summary.done.length} tersimpan</span>
         <span class="dl-pill-meta">${esc(latest.filename)}</span>
         <span class="dl-pill-chev" aria-hidden="true">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
@@ -586,7 +589,7 @@ function renderTopBar(): string {
   if (!snapshot) return "";
   if (miniMode) {
     const chips = snapshot.accounts
-      .map((acc) => {
+     .map((acc) => {
         const active = acc.id === snapshot?.activeAccountId;
         const avHtml = acc.avatarUrl
           ? `<img src="${esc(acc.avatarUrl)}" alt="" />`
@@ -598,14 +601,14 @@ function renderTopBar(): string {
           </button>
         `;
       })
-      .join("");
+     .join("");
     return `
       <header class="topbar mini-topbar" data-window-drag="1">
         <div class="topbar-left" style="gap:6px;flex:1;min-width:0">
           <div class="mini-acc-rail" data-no-drag="1">${chips}</div>
         </div>
         <div class="topbar-right" style="gap:4px">
-          <button class="top-icon-btn" id="btn-toggle-mini-mode" data-no-drag="1" title="${t("miniExpand", languagePref)} (⌘M)">${ICO.layout}</button>
+          <button class="top-icon-btn" id="btn-toggle-mini-mode" data-no-drag="1" title="${t("miniExpand", languagePref)} (${modKeyLabel()}M)">${ICO.layout}</button>
         </div>
       </header>
     `;
@@ -620,7 +623,7 @@ function renderTopBar(): string {
     const pct = Math.round((upd.progress || 0) * 100);
     updateBtnHtml = `<button class="update-pill" id="btn-open-update-modal" data-no-drag="1">${ICO.download} ${t("updating", languagePref)} ${pct}%</button>`;
   } else if (upd?.hasUpdate && upd.latestVersion) {
-    updateBtnHtml = `<button class="update-pill pulse" id="btn-open-update-modal" data-no-drag="1" title="${bi("发现新版本，点击查看并自动更新", "New version available")}">${ICO.sparkles} ${t("updatePrefix", languagePref)} v${esc(upd.latestVersion)}</button>`;
+    updateBtnHtml = `<button class="update-pill pulse" id="btn-open-update-modal" data-no-drag="1" title="${bi("Versi baru tersedia, klik untuk melihat dan memperbarui otomatis", "New version available")}">${ICO.sparkles} ${t("updatePrefix", languagePref)} v${esc(upd.latestVersion)}</button>`;
   }
 
   let primaryCta = `<button class="btn sm primary" id="btn-top-primary-cta" data-no-drag="1">${ICO.plus} ${t("addAccount", languagePref)}</button>`;
@@ -632,7 +635,7 @@ function renderTopBar(): string {
         ? `<button class="btn sm primary" id="btn-top-primary-cta" data-no-drag="1">${ICO.plus} ${t("newSkill", languagePref)}</button>`
         : skillsTab === "plugins"
           ? `<button class="btn sm primary" id="btn-top-primary-cta" data-no-drag="1">${ICO.plus} ${t("installPlugin", languagePref)}</button>`
-          : `<button class="btn sm primary" id="btn-top-primary-cta" data-no-drag="1">${ICO.refresh} ${bi("盘点当前账号", "Audit Active Account")}</button>`;
+          : `<button class="btn sm primary" id="btn-top-primary-cta" data-no-drag="1">${ICO.refresh} ${bi("Audit Akun Saat Ini", "Audit Active Account")}</button>`;
   } else if (sec === "sync" || sec === "settings") {
     primaryCta = `<button class="btn sm" id="btn-back-workspace" data-no-drag="1">${t("backWorkspace", languagePref)}</button>`;
   }
@@ -647,7 +650,7 @@ function renderTopBar(): string {
       <div class="topbar-left">
         ${
           hasSidebar
-            ? `<button class="top-icon-btn ${sidebarCollapsed ? "" : "active"} ${sidebarCollapsed && pendingAuthCount > 0 ? "has-alert-dot" : ""}" id="btn-toggle-sidebar" data-no-drag="1" title="${pendingAuthCount > 0 ? `有 ${pendingAuthCount} 个账号等待确认，展开侧栏查看` : "展开 / 收起侧栏 (⌘\\)"}">${ICO.sidebar}</button>`
+            ? `<button class="top-icon-btn ${sidebarCollapsed ? "" : "active"} ${sidebarCollapsed && pendingAuthCount > 0 ? "has-alert-dot" : ""}" id="btn-toggle-sidebar" data-no-drag="1" title="${pendingAuthCount > 0 ? `${pendingAuthCount} akun menunggu konfirmasi, buka sidebar untuk melihat` : `Buka / tutup sidebar (${modKeyLabel()}\\)`}">${ICO.sidebar}</button>`
             : ""
         }
         <div class="brand-pill">
@@ -662,7 +665,7 @@ function renderTopBar(): string {
           <span>${t("navAccounts", languagePref)}</span>
           ${
             pendingAuthCount > 0
-              ? `<span class="nav-alert-pill" title="${bi(`${pendingAuthCount} 个账号等待确认/批准`, `${pendingAuthCount} account(s) awaiting approval`)}">${t("pendingApprovalCount", languagePref)} ${pendingAuthCount}</span>`
+              ? `<span class="nav-alert-pill" title="${bi(`${pendingAuthCount} akun menunggu konfirmasi/persetujuan`, `${pendingAuthCount} account(s) awaiting approval`)}">${t("pendingApprovalCount", languagePref)} ${pendingAuthCount}</span>`
               : snapshot.accounts.length > 0
                 ? `<span class="nav-count">${snapshot.accounts.length}</span>`
                 : ""
@@ -684,10 +687,10 @@ function renderTopBar(): string {
         <button class="top-icon-btn" id="btn-open-tasks-modal" data-no-drag="1" title="${t("tasksTitle", languagePref)}">${ICO.calendar}</button>
         <button class="top-icon-btn" id="btn-toggle-mini-mode" data-no-drag="1" title="${t("miniModeTitle", languagePref)}">${ICO.miniWin}</button>
         ${privacyPin ? `<button class="top-icon-btn" id="btn-lock-now" data-no-drag="1" title="${t("settingsPinLockNow", languagePref)}">${ICO.lock}</button>` : ""}
-        <button class="top-icon-btn ${snapshot.relayState?.running ? "has-online-dot" : ""}" id="btn-open-relay-modal" data-no-drag="1" title="${snapshot.relayState?.running ? bi("手机互联运行中 · 点击查看扫码配对", "Mobile Relay running") : bi("手机互联（Muse Relay）· 手机扫码连接多个 Muse 账号", "Mobile Relay Pairing")}">${ICO.phone}</button>
-        <button class="top-icon-btn ${sec === "sync" ? "active" : ""}" data-nav="sync" data-no-drag="1" title="加密备份与 WebDAV 同步">${ICO.sync}</button>
-        <button class="top-icon-btn ${sec === "settings" ? "active" : ""}" data-nav="settings" data-no-drag="1" title="偏好设置与检查更新">${ICO.settings}</button>
-        <button class="top-icon-btn" id="btn-toggle-theme" data-no-drag="1" title="切换深浅色主题">${isDark ? ICO.sun : ICO.moon}</button>
+        <button class="top-icon-btn ${snapshot.relayState?.running ? "has-online-dot" : ""}" id="btn-open-relay-modal" data-no-drag="1" title="${snapshot.relayState?.running ? bi("Relay ponsel berjalan · klik untuk melihat pairing QR", "Mobile Relay running") : bi("Relay Ponsel (Muse Relay) · pindai QR untuk menghubungkan beberapa akun Muse", "Mobile Relay Pairing")}">${ICO.phone}</button>
+        <button class="top-icon-btn ${sec === "sync" ? "active" : ""}" data-nav="sync" data-no-drag="1" title="Backup terenkripsi & sinkronisasi WebDAV">${ICO.sync}</button>
+        <button class="top-icon-btn ${sec === "settings" ? "active" : ""}" data-nav="settings" data-no-drag="1" title="Preferensi & periksa pembaruan">${ICO.settings}</button>
+        <button class="top-icon-btn" id="btn-toggle-theme" data-no-drag="1" title="Alihkan tema terang/gelap">${isDark ? ICO.sun : ICO.moon}</button>
         <div class="top-divider"></div>
         ${primaryCta}
       </div>
@@ -751,10 +754,10 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
         }
       </div>
     `;
-  } else if (acc.quotaText && acc.quotaText !== "正在同步额度…") {
-    quotaHtml = `<div class="quota-box"><div class="quota-row"><span>额度</span><strong>${esc(acc.quotaText)}</strong></div></div>`;
+  } else if (acc.quotaText && acc.quotaText !== "Menyinkronkan kuota…") {
+    quotaHtml = `<div class="quota-box"><div class="quota-row"><span>Kuota</span><strong>${esc(acc.quotaText)}</strong></div></div>`;
   } else if (isSyncing && acc.authState !== "logged_out") {
-    quotaHtml = `<div class="quota-box"><div class="quota-row"><span style="color:var(--text-muted)">正在同步额度与状态…</span></div><div class="quota-bar"><div class="quota-fill syncing" style="width:45%"></div></div></div>`;
+    quotaHtml = `<div class="quota-box"><div class="quota-row"><span style="color:var(--text-muted)">Menyinkronkan kuota dan status…</span></div><div class="quota-bar"><div class="quota-fill syncing" style="width:45%"></div></div></div>`;
   }
 
   // Only the currently active account is expanded; prewarmed background accounts stay cleanly collapsed
@@ -764,18 +767,18 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
     acc.note ||
     (acc.authState === "authenticated"
       ? isSyncing
-        ? "已登录 · 正在同步邮箱与额度…"
-        : "已登录（点邮箱图标识别）"
-      : "待登录");
+        ? "Sudah login · menyinkronkan email dan kuota…"
+        : "Sudah login (klik ikon email untuk mengenali)"
+      : "Belum login");
 
   if (!isExpanded) {
     let compactBarPct: number | null = null;
     let compactBarCls = "";
     let compactQuotaLabel = "";
     if (acc.authState === "logged_out") {
-      compactQuotaLabel = "未登录";
+      compactQuotaLabel = "Belum login";
     } else if (pageErr) {
-      compactQuotaLabel = "状态异常";
+      compactQuotaLabel = "Status bermasalah";
     } else if (acc.quotaDetail) {
       const d = acc.quotaDetail;
       const pPct = typeof d.planUsedPercent === "number" ? d.planUsedPercent : null;
@@ -783,7 +786,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
       if (pPct !== null && pPct >= 100 && ePct !== null) {
         compactBarPct = ePct;
         compactBarCls = ePct >= 95 ? "danger" : ePct >= 80 ? "warn" : "";
-        compactQuotaLabel = `基础已满 · 额外 ${ePct}%`;
+        compactQuotaLabel = `Dasar penuh · ekstra ${ePct}%`;
       } else if (pPct !== null) {
         compactBarPct = pPct;
         compactBarCls = pPct >= 95 ? "danger" : pPct >= 80 ? "warn" : "";
@@ -792,29 +795,29 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
         compactQuotaLabel = d.planValue || d.planLabel;
       }
     } else if (isSyncing) {
-      compactQuotaLabel = "同步额度中…";
-    } else if (acc.quotaText && acc.quotaText !== "正在同步额度…") {
+      compactQuotaLabel = "Menyinkronkan kuota…";
+    } else if (acc.quotaText && acc.quotaText !== "Menyinkronkan kuota…") {
       compactQuotaLabel = acc.quotaText;
     } else {
-      compactQuotaLabel = acc.email || "点击切换";
+      compactQuotaLabel = acc.email || "Klik untuk beralih";
     }
 
     const compactExpiry =
       acc.authState !== "logged_out"
-        ? expiry.text.replace(/^剩余\s*/, "")
-        : "未登录";
+        ? expiry.text.replace(/^(?:Sisa|剩余)\s*/, "")
+        : "Belum login";
 
     const needsAuth = botState === "needs_auth";
-    const compactTitle = `${acc.email || acc.alias}${needsAuth ? " · 等待确认 / 批准，点击前往" : isWarm ? " · 已后台预热，点击秒切" : ""}`;
+    const compactTitle = `${acc.email || acc.alias}${needsAuth ? " · menunggu konfirmasi / persetujuan, klik untuk membuka" : isWarm ? " · sudah disiapkan di latar, klik untuk ganti instan" : ""}`;
     const warmPill =
       needsAuth
-        ? `<span class="compact-warm-pill warn pulse-badge">待确认</span>`
+        ? `<span class="compact-warm-pill warn pulse-badge">Menunggu</span>`
         : botState === "working"
-          ? `<span class="compact-warm-pill working">工作中</span>`
+          ? `<span class="compact-warm-pill working">Bekerja</span>`
           : isWarm
-            ? `<span class="compact-warm-pill" title="已后台预热，点击即可秒切">秒切</span>`
+            ? `<span class="compact-warm-pill" title="Sudah disiapkan di latar, klik untuk ganti instan">Instan</span>`
             : "";
-    const pinBadge = acc.pinned ? `<span class="acc-pin-badge" title="已置顶">${ICO.pin}</span>` : "";
+    const pinBadge = acc.pinned ? `<span class="acc-pin-badge" title="Disematkan">${ICO.pin}</span>` : "";
     const tagPills =
       acc.tags && acc.tags.length > 0
         ? `<div class="acc-tag-row compact">${acc.tags.slice(0, 3).map((t) => `<span class="acc-tag-pill">${esc(t)}</span>`).join("")}</div>`
@@ -835,11 +838,11 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
               <span class="acc-name">${esc(acc.alias)}</span>
               ${warmPill}
               <span class="compact-expiry ${expiry.tone}">${esc(compactExpiry)}</span>
-              ${idx < 9 ? `<span class="kbd">⌘${idx + 1}</span>` : ""}
+              ${idx < 9 ? `<span class="kbd">${modKeyLabel()}${idx + 1}</span>` : ""}
             </div>
             ${
               needsAuth
-                ? `<div class="compact-auth-hint">等待确认 / 批准 · 点击前往处理</div>`
+                ? `<div class="compact-auth-hint">Menunggu konfirmasi / persetujuan · klik untuk menangani</div>`
                 : `<div class="compact-quota-row">
                     ${
                       isSyncing && compactBarPct === null
@@ -854,9 +857,9 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
             ${tagPills}
           </div>
           <div class="compact-hover-ops" data-stop-prop="1">
-            <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "取消置顶" : "置顶账号"}">${ICO.pin}</button>
-            <button class="icon-op" data-edit-account="${esc(acc.id)}" title="配置账号">${ICO.sliders}</button>
-            <button class="icon-op danger" data-delete-account="${esc(acc.id)}" title="删除账号">${ICO.trash}</button>
+            <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "Lepas sematan" : "Sematkan akun"}">${ICO.pin}</button>
+            <button class="icon-op" data-edit-account="${esc(acc.id)}" title="Konfigurasi akun">${ICO.sliders}</button>
+            <button class="icon-op danger" data-delete-account="${esc(acc.id)}" title="Hapus akun">${ICO.trash}</button>
           </div>
         </div>
       </div>
@@ -870,13 +873,13 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
           <div class="acc-avatar ${acc.avatarUrl ? "has-photo" : ""}" style="${acc.avatarUrl ? "" : `background:${grad}`}">
             ${acc.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" draggable="false" />` : esc(initial)}
           </div>
-          <span class="acc-status-ring ${statusCls}" title="${esc(pageErr?.message || (botState === "working" ? "Muse Bot 工作中" : botState === "needs_auth" ? "等待授权确认" : acc.authState))}"></span>
+          <span class="acc-status-ring ${statusCls}" title="${esc(pageErr?.message || (botState === "working" ? "Bot Muse sedang bekerja" : botState === "needs_auth" ? "Menunggu konfirmasi otorisasi" : acc.authState))}"></span>
         </div>
         <div class="acc-main">
           <div class="acc-name-row">
-            ${acc.pinned ? `<span class="acc-pin-badge" title="已置顶">${ICO.pin}</span>` : ""}
+            ${acc.pinned ? `<span class="acc-pin-badge" title="Disematkan">${ICO.pin}</span>` : ""}
             <span class="acc-name">${esc(acc.alias)}</span>
-            ${idx < 9 ? `<span class="kbd">⌘${idx + 1}</span>` : ""}
+            ${idx < 9 ? `<span class="kbd">${modKeyLabel()}${idx + 1}</span>` : ""}
           </div>
           <div class="acc-sub">${esc(subText)}</div>
         </div>
@@ -886,21 +889,21 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
       ${quotaHtml}
 
       <div class="acc-meta-row">
-        ${acc.authState !== "logged_out" ? `<span class="badge ${expiry.tone}">${esc(expiry.text)}</span>` : `<span class="badge danger">未登录</span>`}
-        ${acc.proxyUrl ? `<span class="badge muted" title="${esc(acc.proxyUrl)}">独立代理</span>` : ""}
-        ${botState === "working" ? `<span class="badge">工作中</span>` : botState === "needs_auth" ? `<span class="badge warn">待授权</span>` : isWarm ? `<span class="badge ok">在线</span>` : ""}
-        ${isSyncing ? `<span class="badge muted">同步中</span>` : ""}
+        ${acc.authState !== "logged_out" ? `<span class="badge ${expiry.tone}">${esc(expiry.text)}</span>` : `<span class="badge danger">Belum login</span>`}
+        ${acc.proxyUrl ? `<span class="badge muted" title="${esc(acc.proxyUrl)}">Proxy khusus</span>` : ""}
+        ${botState === "working" ? `<span class="badge">Bekerja</span>` : botState === "needs_auth" ? `<span class="badge warn">Menunggu otorisasi</span>` : isWarm ? `<span class="badge ok">Online</span>` : ""}
+        ${isSyncing ? `<span class="badge muted">Menyinkronkan</span>` : ""}
         ${(acc.tags || []).map((t) => `<span class="acc-tag-pill">${esc(t)}</span>`).join("")}
       </div>
 
       <div class="acc-ops" data-stop-prop="1">
-        <button class="btn xs ghost" data-edit-account="${esc(acc.id)}" title="账号设置 / 标签 / 代理 / Cookie">${ICO.sliders} 配置</button>
+        <button class="btn xs ghost" data-edit-account="${esc(acc.id)}" title="Pengaturan akun / tag / proxy / Cookie">${ICO.sliders} Konfigurasi</button>
         <div class="spacer"></div>
-        <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "取消置顶" : "置顶账号"}">${ICO.pin}</button>
-        <button class="icon-op" data-copy-cookie="${esc(acc.id)}" title="复制 Cookie (Netscape)">${ICO.cookie}</button>
-        <button class="icon-op" data-meta-center="${esc(acc.id)}" title="打开 Meta 账户中心识别邮箱">${ICO.mail}</button>
-        <button class="icon-op" data-clear-account="${esc(acc.id)}" title="清理容器并重新登录">${ICO.logout}</button>
-        <button class="icon-op danger" data-delete-account="${esc(acc.id)}" title="删除账号">${ICO.trash}</button>
+        <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "Lepas sematan" : "Sematkan akun"}">${ICO.pin}</button>
+        <button class="icon-op" data-copy-cookie="${esc(acc.id)}" title="Salin Cookie (Netscape)">${ICO.cookie}</button>
+        <button class="icon-op" data-meta-center="${esc(acc.id)}" title="Buka Pusat Akun Meta untuk mengenali email">${ICO.mail}</button>
+        <button class="icon-op" data-clear-account="${esc(acc.id)}" title="Bersihkan kontainer dan login ulang">${ICO.logout}</button>
+        <button class="icon-op danger" data-delete-account="${esc(acc.id)}" title="Hapus akun">${ICO.trash}</button>
       </div>
     </div>
   `;
@@ -912,21 +915,23 @@ const GITHUB_ISSUE_URL = "https://github.com/henset11/muse-hub/issues/new";
 function renderSidebarCommunityBanner(): string {
   return `
     <div class="gh-dock">
-      <button class="gh-dock-btn star" data-open-url="${GITHUB_REPO_URL}" title="喜欢请在 GitHub 点个 Star">
+      <button class="gh-dock-btn star" data-open-url="${GITHUB_REPO_URL}" title="Jika suka, beri Star di GitHub">
         <span class="gh-dock-ico">${ICO.github}</span>
         <span>Star</span>
       </button>
       <span class="gh-dock-sep"></span>
-      <button class="gh-dock-btn issue" data-open-url="${GITHUB_ISSUE_URL}" title="需要更多功能？请提 Issue">
+      <button class="gh-dock-btn issue" data-open-url="${GITHUB_ISSUE_URL}" title="Butuh fitur lain? Buat Issue">
         <span class="gh-dock-ico">${ICO.messageCircle}</span>
-        <span>提 Issue</span>
+        <span>Buat Issue</span>
       </button>
     </div>
   `;
 }
 
 function isWinPlatform(): boolean {
-  return snapshot?.platform === "win32";
+  if (snapshot?.platform) return snapshot.platform === "win32";
+  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  return /Win/i.test(nav?.platform || nav?.userAgent || "");
 }
 
 function modKeyLabel(): string {
@@ -934,7 +939,7 @@ function modKeyLabel(): string {
 }
 
 function revealInFolderLabel(): string {
-  return isWinPlatform() ? "在资源管理器中显示" : "在访达中显示";
+  return isWinPlatform() ? "Tampilkan di File Explorer" : "Tampilkan di Finder";
 }
 
 function renderSidebar(): string {
@@ -944,12 +949,12 @@ function renderSidebar(): string {
   const noticeHtml = localToast
     ? `<div class="notice-bar ${localToast.isError ? "error" : ""}">
         <span class="notice-bar-text">${esc(localToast.text)}</span>
-        <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+        <button class="notice-bar-close" id="btn-dismiss-notice" title="Tutup pemberitahuan">${ICO.close}</button>
       </div>`
     : showSnapshotNotice
       ? `<div class="notice-bar">
           <span class="notice-bar-text">${esc(snapshot.notice!)}</span>
-          <button class="notice-bar-close" id="btn-dismiss-notice" title="关闭提示">${ICO.close}</button>
+          <button class="notice-bar-close" id="btn-dismiss-notice" title="Tutup pemberitahuan">${ICO.close}</button>
         </div>`
       : "";
 
@@ -964,8 +969,8 @@ function renderSidebar(): string {
       selectedAccountTag = "";
     }
     const filtered = snapshot.accounts
-      .map((acc, idx) => ({ acc, idx }))
-      .filter(({ acc }) => {
+     .map((acc, idx) => ({ acc, idx }))
+     .filter(({ acc }) => {
         if (selectedAccountTag && !(acc.tags || []).includes(selectedAccountTag)) return false;
         if (!q) return true;
         return (
@@ -975,21 +980,21 @@ function renderSidebar(): string {
           (acc.tags || []).some((t) => t.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => Number(Boolean(b.acc.pinned)) - Number(Boolean(a.acc.pinned)) || a.idx - b.idx);
+     .sort((a, b) => Number(Boolean(b.acc.pinned)) - Number(Boolean(a.acc.pinned)) || a.idx - b.idx);
 
     const tagBarHtml =
       allTags.length > 0
         ? `<div class="tag-filter-row">
-            <button class="tag-chip ${selectedAccountTag === "" ? "active" : ""}" data-filter-tag="">全部</button>
+            <button class="tag-chip ${selectedAccountTag === "" ? "active" : ""}" data-filter-tag="">Semua</button>
             ${allTags.map((t) => `<button class="tag-chip ${selectedAccountTag === t ? "active" : ""}" data-filter-tag="${esc(t)}">${esc(t)}</button>`).join("")}
           </div>`
         : "";
 
     const cards =
       snapshot.accounts.length === 0
-        ? `<div class="hint-text" style="padding:18px 8px;text-align:center">暂无 Muse 账号。<br/>点击右上角「添加账号」开始使用。</div>`
+        ? `<div class="hint-text" style="padding:18px 8px;text-align:center">Belum ada akun Muse.<br/>Klik “Tambah Akun” di kanan atas untuk memulai.</div>`
         : filtered.length === 0
-          ? `<div class="hint-text" style="padding:16px 8px;text-align:center">未找到匹配的账号。</div>`
+          ? `<div class="hint-text" style="padding:16px 8px;text-align:center">Tidak ada akun yang cocok.</div>`
           : filtered.map(({ acc, idx }) => renderAccountCard(acc, idx)).join("");
 
     const bgPendingAuth = snapshot.accounts.filter(
@@ -999,14 +1004,14 @@ function renderSidebar(): string {
     );
     const pendingAuthBanner =
       bgPendingAuth.length > 0
-        ? `<button class="auth-alert-banner" data-select-account="${esc(bgPendingAuth[0].id)}" title="点击立即切换到该账号处理确认">
+        ? `<button class="auth-alert-banner" data-select-account="${esc(bgPendingAuth[0].id)}" title="Klik untuk langsung beralih ke akun itu dan menangani konfirmasi">
             <span class="auth-alert-dot"></span>
             <span class="auth-alert-text">${
               bgPendingAuth.length === 1
-                ? `「${esc(bgPendingAuth[0].alias)}」等待确认 / 批准`
-                : `${bgPendingAuth.length} 个账号等待确认：${bgPendingAuth.slice(0, 2).map((a) => esc(a.alias)).join("、")}`
+                ? `“${esc(bgPendingAuth[0].alias)}”menunggu konfirmasi / persetujuan`
+                : `${bgPendingAuth.length} akun menunggu konfirmasi: ${bgPendingAuth.slice(0, 2).map((a) => esc(a.alias)).join(", ")}`
             }</span>
-            <span class="auth-alert-go">前往 →</span>
+            <span class="auth-alert-go">Buka →</span>
           </button>`
         : "";
 
@@ -1015,9 +1020,9 @@ function renderSidebar(): string {
         <div class="sidebar-top">
           <div class="search-box">
             <span class="search-box-ico">${ICO.search}</span>
-            <input class="search-input" id="account-search-input" placeholder="筛选账号 / 邮箱 / 标签…" value="${esc(accountSearch)}" />
+            <input class="search-input" id="account-search-input" placeholder="Filter akun / email / tag…" value="${esc(accountSearch)}" />
           </div>
-          <button class="icon-op" id="btn-refresh-all" title="刷新所有账号额度">${ICO.refresh}</button>
+          <button class="icon-op" id="btn-refresh-all" title="Segarkan kuota semua akun">${ICO.refresh}</button>
         </div>
         ${tagBarHtml}
         ${pendingAuthBanner}
@@ -1026,8 +1031,8 @@ function renderSidebar(): string {
         ${renderSidebarDownloadPill()}
         ${renderSidebarCommunityBanner()}
         <div class="sidebar-foot">
-          <span>${snapshot.accounts.length} 账号 · ${snapshot.warmAccountIds.length} 已预热</span>
-          <span class="kbd">${modKeyLabel()}1-9 切号</span>
+          <span>${snapshot.accounts.length} akun · ${snapshot.warmAccountIds.length} sudah disiapkan</span>
+          <span class="kbd">${modKeyLabel()}1-9 ganti akun</span>
         </div>
       </aside>
     `;
@@ -1036,45 +1041,45 @@ function renderSidebar(): string {
   if (snapshot.activeSection === "groups") {
     const groupCards =
       snapshot.groupChats.length === 0
-        ? `<div class="hint-text" style="padding:18px 8px;text-align:center">暂无群聊。<br/>将多个 Muse 账号或外部 Agent 拉入同一群聊协作。</div>`
+        ? `<div class="hint-text" style="padding:18px 8px;text-align:center">Belum ada obrolan grup.<br/>Masukkan beberapa akun Muse atau Agent eksternal ke satu grup untuk berkolaborasi.</div>`
         : snapshot.groupChats
-            .map((g) => {
+           .map((g) => {
               const active = snapshot!.activeGroupId === g.id;
               const modeLabel =
                 g.workflowMode === "review"
-                  ? "评审流"
+                  ? "Alur Review"
                   : g.workflowMode === "a2a_relay"
-                    ? "A2A接力"
-                    : "并行";
+                    ? "Estafet A2A"
+                    : "Paralel";
               return `
                 <div class="acc-card ${active ? "active" : ""}" data-select-group="${esc(g.id)}">
                   <div class="acc-name-row">
                     <span class="acc-name">${esc(g.name)}</span>
                     <span class="badge">${modeLabel}</span>
-                    <span class="badge muted">${g.members.length}人</span>
+                    <span class="badge muted">${g.members.length} orang</span>
                   </div>
-                  <div class="acc-sub">${g.messages.length} 条消息 · ${g.sharedSkills.filter((s) => s.enabled).length} 技能已启用</div>
+                  <div class="acc-sub">${g.messages.length} pesan · ${g.sharedSkills.filter((s) => s.enabled).length} Skill aktif</div>
                   <div class="acc-ops" data-stop-prop="1">
-                    <button class="btn xs ghost" data-edit-group="${esc(g.id)}">${ICO.edit} 成员</button>
+                    <button class="btn xs ghost" data-edit-group="${esc(g.id)}">${ICO.edit} Anggota</button>
                     <div class="spacer"></div>
-                    <button class="icon-op danger" data-delete-group="${esc(g.id)}" title="删除群聊">${ICO.trash}</button>
+                    <button class="icon-op danger" data-delete-group="${esc(g.id)}" title="Hapus obrolan grup">${ICO.trash}</button>
                   </div>
                 </div>
               `;
             })
-            .join("");
+           .join("");
 
     return `
       <aside class="sidebar ${collapsedCls}">
         <div class="sidebar-section-head">
-          <span class="sidebar-section-title">群聊列表</span>
+          <span class="sidebar-section-title">Daftar Obrolan Grup</span>
           <button class="btn xs" id="btn-manage-ext">${ICO.terminal} API/CLI (${snapshot.externalAgents.length})</button>
         </div>
         ${noticeHtml}
         <div class="sidebar-body">${groupCards}</div>
         ${renderSidebarDownloadPill()}
         <div class="sidebar-foot">
-          <span>${snapshot.groupChats.length} 群聊 · ${snapshot.externalAgents.length} 外部成员</span>
+          <span>${snapshot.groupChats.length} obrolan grup · ${snapshot.externalAgents.length} anggota eksternal</span>
         </div>
       </aside>
     `;
@@ -1086,34 +1091,34 @@ function renderSidebar(): string {
   return `
     <aside class="sidebar ${collapsedCls}">
       <div class="sidebar-section-head">
-        <span class="sidebar-section-title">${bi("扩展分类", "Extensions")}</span>
+        <span class="sidebar-section-title">${bi("Kategori Ekstensi", "Extensions")}</span>
       </div>
       ${noticeHtml}
       <div class="sidebar-body">
         <button class="sidebar-nav-item ${skillsTab === "skills" ? "active" : ""}" data-sp-tab="skills">
-          <span class="sidebar-nav-left">${ICO.book}<span>${bi("Skill 技能库", "Skills Library")}</span></span>
+          <span class="sidebar-nav-left">${ICO.book}<span>${bi("Pustaka Skill", "Skills Library")}</span></span>
           <span class="badge muted">${enabledSkills}/${snapshot.skills.length}</span>
         </button>
         <button class="sidebar-nav-item ${skillsTab === "sync_hub" ? "active" : ""}" data-sp-tab="sync_hub">
-          <span class="sidebar-nav-left">${ICO.sync}<span>${bi("跨号能力同步", "Skill & MCP Sync")}</span></span>
+          <span class="sidebar-nav-left">${ICO.sync}<span>${bi("Sinkronisasi Antar-Akun", "Skill & MCP Sync")}</span></span>
           <span class="badge muted">${sharedCapabilities.length}</span>
         </button>
         <button class="sidebar-nav-item ${skillsTab === "plugins" ? "active" : ""}" data-sp-tab="plugins">
-          <span class="sidebar-nav-left">${ICO.puzzle}<span>${bi("Muse 插件管理", "Plugins")}</span></span>
+          <span class="sidebar-nav-left">${ICO.puzzle}<span>${bi("Manajemen Plugin Muse", "Plugins")}</span></span>
           <span class="badge muted">${enabledPlugins}/${snapshot.plugins.length}</span>
         </button>
         <div class="divider-h"></div>
-        <span class="sidebar-section-title" style="padding:2px 4px">${bi("快捷操作", "Quick Actions")}</span>
-        <button class="btn sm" id="btn-new-skill" style="justify-content:flex-start">${ICO.plus} ${bi("新建自定义 Skill", "New Custom Skill")}</button>
-        <button class="btn sm" id="btn-import-skill-md" style="justify-content:flex-start">${ICO.fileText} ${bi("导入 SKILL.md 文件", "Import SKILL.md")}</button>
-        <button class="btn sm" id="btn-scan-skill-dir" style="justify-content:flex-start">${ICO.folder} ${bi("扫描本地 Skills 目录", "Scan Local Folder")}</button>
-        <button class="btn sm" id="btn-install-plugin" style="justify-content:flex-start">${ICO.zap} ${bi("安装自定义插件 JSON", "Install Plugin JSON")}</button>
-        <button class="btn sm" id="btn-import-plugin-file" style="justify-content:flex-start">${ICO.upload} ${bi("从文件导入插件", "Import Plugin File")}</button>
+        <span class="sidebar-section-title" style="padding:2px 4px">${bi("Aksi Cepat", "Quick Actions")}</span>
+        <button class="btn sm" id="btn-new-skill" style="justify-content:flex-start">${ICO.plus} ${bi("Skill Kustom Baru", "New Custom Skill")}</button>
+        <button class="btn sm" id="btn-import-skill-md" style="justify-content:flex-start">${ICO.fileText} ${bi("Impor File SKILL.md", "Import SKILL.md")}</button>
+        <button class="btn sm" id="btn-scan-skill-dir" style="justify-content:flex-start">${ICO.folder} ${bi("Pindai Folder Skills Lokal", "Scan Local Folder")}</button>
+        <button class="btn sm" id="btn-install-plugin" style="justify-content:flex-start">${ICO.zap} ${bi("Pasang JSON Plugin Kustom", "Install Plugin JSON")}</button>
+        <button class="btn sm" id="btn-import-plugin-file" style="justify-content:flex-start">${ICO.upload} ${bi("Impor Plugin dari File", "Import Plugin File")}</button>
         <div class="panel-card" style="margin-top:auto;padding:12px">
-          <div class="panel-card-title" style="font-size:12px">${ICO.sparkles} ${bi("使用提示", "Tips")}</div>
+          <div class="panel-card-title" style="font-size:12px">${ICO.sparkles} ${bi("Tips", "Tips")}</div>
           <div class="hint-text">
             ${bi(
-              "• 在 Muse 输入框输入 <code>/slug</code> 可直接呼出 Skill 快捷补全。<br/>• 「跨号能力同步」可盘点当前号的 Skill/MCP 并一键同步给其他账号。",
+              "• Ketik <code>/slug</code> di kotak input Muse untuk memanggil pelengkapan cepat Skill.<br/>• “Sinkronisasi Antar-Akun” dapat mengaudit Skill/MCP akun saat ini dan menyinkronkannya ke akun lain dengan sekali klik.",
               "• Type <code>/slug</code> in Muse composer for quick Skill autocomplete.<br/>• Use Skill & MCP Sync to audit one account and batch-sync to others."
             )}
           </div>
@@ -1134,20 +1139,20 @@ function renderAccountsStage(): string {
           <div class="atelier-card">
             <div class="atelier-left">
               <div class="atelier-emblem">${BRAND_LOGO_SVG}</div>
-              <div class="atelier-kicker">MUSE SWITCHER · MACOS NATIVE</div>
-              <h2>在一个桌面里，<br/>并行驾驭多个 Muse</h2>
-              <p>告别浏览器反复扫码与 Cookie 串号。为每个 Meta Muse 账号分配独立 WebKit 容器、独立代理与额度探测，同时支持多号群聊与 SKILL.md 扩展。</p>
+              <div class="atelier-kicker">${isWinPlatform() ? "MUSE HUB · WINDOWS" : "MUSE HUB"}</div>
+              <h2>Kelola banyak Muse<br/>secara paralel dalam satu desktop</h2>
+              <p>Tinggalkan pindai QR berulang di browser dan Cookie yang tertukar antar-akun. Setiap akun Meta Muse mendapat kontainer terpisah, proxy khusus, dan deteksi kuota, plus obrolan grup multi-akun dan ekstensi SKILL.md.</p>
               <div class="atelier-actions">
-                <button class="btn primary" id="btn-empty-add">${ICO.plus} 登录或导入 Muse 账号</button>
-                <button class="btn" id="btn-empty-legacy">${ICO.upload} 迁移旧版扩展备份</button>
+                <button class="btn primary" id="btn-empty-add">${ICO.plus} Login atau Impor Akun Muse</button>
+                <button class="btn" id="btn-empty-legacy">${ICO.upload} Migrasi Backup Ekstensi Lama</button>
               </div>
               <div class="hint-text" style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>当前版本 v${esc(snapshot?.appVersion || "1.6.8")}</span>
+                <span>Versi saat ini v${esc(snapshot?.appVersion || "1.6.8")}</span>
                 <span>·</span>
-                <button class="btn xs ghost" id="btn-empty-check-update" style="padding:1px 6px">检查更新</button>
+                <button class="btn xs ghost" id="btn-empty-check-update" style="padding:1px 6px">Periksa Pembaruan</button>
                 <span>·</span>
-                <button class="btn xs ghost" data-open-url="${GITHUB_REPO_URL}" title="喜欢请在 GitHub 点个 Star" style="padding:1px 6px">${ICO.github} Star</button>
-                <button class="btn xs ghost" data-open-url="${GITHUB_ISSUE_URL}" title="需要更多功能？请提 Issue" style="padding:1px 6px">${ICO.messageCircle} 反馈</button>
+                <button class="btn xs ghost" data-open-url="${GITHUB_REPO_URL}" title="Jika suka, beri Star di GitHub" style="padding:1px 6px">${ICO.github} Star</button>
+                <button class="btn xs ghost" data-open-url="${GITHUB_ISSUE_URL}" title="Butuh fitur lain? Buat Issue" style="padding:1px 6px">${ICO.messageCircle} Masukan</button>
               </div>
             </div>
             <div class="atelier-right">
@@ -1155,30 +1160,30 @@ function renderAccountsStage(): string {
                 <div class="atelier-step">
                   <div class="step-num">01</div>
                   <div>
-                    <strong>原生容器隔离</strong>
-                    <span>每个账号独占独立 WKWebsiteDataStore、Cookie、代理与时区，无刷新秒切不串号。</span>
+                    <strong>Isolasi Kontainer Native</strong>
+                    <span>Setiap akun memiliki penyimpanan data web, Cookie, proxy, dan zona waktu sendiri; ganti akun instan tanpa refresh dan tanpa tertukar.</span>
                   </div>
                 </div>
                 <div class="atelier-step">
                   <div class="step-num">02</div>
                   <div>
-                    <strong>多号协同群聊</strong>
-                    <span>将多个 Muse 与外部 API/CLI 拉入同一群聊，支持并行讨论、评审流与按额度智能选号。</span>
+                    <strong>Obrolan Grup Multi-Akun</strong>
+                    <span>Masukkan beberapa Muse dan API/CLI eksternal ke satu grup, dengan diskusi paralel, alur review, dan pemilihan akun cerdas berdasarkan kuota.</span>
                   </div>
                 </div>
                 <div class="atelier-step">
                   <div class="step-num">03</div>
                   <div>
-                    <strong>技能与插件工作流</strong>
-                    <span>兼容标准 SKILL.md、页内 /slash 技能补全、工具权限自动审批与对话一键导出。</span>
+                    <strong>Alur Kerja Skill & Plugin</strong>
+                    <span>Kompatibel dengan SKILL.md standar, pelengkapan Skill /slash di halaman, persetujuan izin alat otomatis, dan ekspor percakapan sekali klik.</span>
                   </div>
                 </div>
               </div>
               <div class="atelier-shortcuts">
-                <span>快捷键：</span>
-                <span class="kbd" style="margin-left:0">⌘1–9 切号</span>
-                <span class="kbd" style="margin-left:0">⌘[ / ] 上下号</span>
-                <span class="kbd" style="margin-left:0">⌘\\ 侧栏</span>
+                <span>Pintasan:</span>
+                <span class="kbd" style="margin-left:0">${modKeyLabel()}1–9 ganti akun</span>
+                <span class="kbd" style="margin-left:0">${modKeyLabel()}[ / ] akun sebelum/sesudah</span>
+                <span class="kbd" style="margin-left:0">${modKeyLabel()}\\ sidebar</span>
               </div>
             </div>
           </div>
@@ -1189,8 +1194,8 @@ function renderAccountsStage(): string {
 
   const enabledSkills = snapshot.skills.filter((s) => s.enabled && s.scope !== "group_chat");
   const skillOptions = enabledSkills
-    .map((s) => `<option value="${esc(s.id)}">/${esc(s.slug)} · ${esc(s.name)}</option>`)
-    .join("");
+   .map((s) => `<option value="${esc(s.id)}">/${esc(s.slug)} · ${esc(s.name)}</option>`)
+   .join("");
   const grad = avatarGradientFor(acc.id || acc.alias);
   const initial = (acc.alias || "M").slice(0, 1).toUpperCase();
   const hasMultipleAccounts = snapshot.accounts.length > 1;
@@ -1202,9 +1207,9 @@ function renderAccountsStage(): string {
     <main class="stage">
       <div class="subbar">
         <div class="nav-icon-group">
-          <button class="icon-op" id="btn-muse-back" title="后退">${ICO.arrowLeft}</button>
-          <button class="icon-op" id="btn-muse-forward" title="前进">${ICO.arrowRight}</button>
-          <button class="icon-op" id="btn-muse-home" title="新建对话 / 回到 Muse 首页">${ICO.home}</button>
+          <button class="icon-op" id="btn-muse-back" title="Kembali">${ICO.arrowLeft}</button>
+          <button class="icon-op" id="btn-muse-forward" title="Maju">${ICO.arrowRight}</button>
+          <button class="icon-op" id="btn-muse-home" title="Percakapan baru / kembali ke beranda Muse">${ICO.home}</button>
         </div>
         <div class="acc-avatar ${acc.avatarUrl ? "has-photo" : ""}" style="width:22px;height:22px;border-radius:6px;font-size:10.5px;${acc.avatarUrl ? "" : `background:${grad}`}">
           ${acc.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" draggable="false" />` : esc(initial)}
@@ -1214,34 +1219,34 @@ function renderAccountsStage(): string {
         <div class="spacer"></div>
         ${
           hasMultipleAccounts
-            ? `<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="自动切换到剩余额度最充裕的账号">${ICO.zap} ${isQuotaTight ? "额度将满 · 切充裕号" : "最充裕号"}</button>
-               <button class="btn sm" id="btn-continue-best" title="提取当前对话上下文，切到额度最充裕账号继续聊">${ICO.cornerUpRight} 续聊</button>`
+            ? `<button class="btn sm ${isQuotaTight ? "warn-soft" : ""}" id="btn-switch-best-quota" title="Beralih otomatis ke akun dengan sisa kuota terbesar">${ICO.zap} ${isQuotaTight ? "Kuota hampir penuh · ganti ke akun longgar" : "Kuota Terbesar"}</button>
+               <button class="btn sm" id="btn-continue-best" title="Ambil konteks percakapan saat ini, beralih ke akun kuota terbesar untuk melanjutkan">${ICO.cornerUpRight} Lanjutkan</button>`
             : ""
         }
-        <button class="btn sm" id="btn-open-spaces" title="打开 Muse Spaces">${ICO.layout} Spaces</button>
-        <button class="btn sm" id="btn-export-md" title="导出当前 Muse 对话为 Markdown">${ICO.download} 导出</button>
-        <button class="btn sm" id="btn-refresh-cur-quota" title="同步当前账号额度">${ICO.zap} 额度</button>
-        <button class="icon-op" id="btn-muse-copy-url" title="复制当前页面链接">${ICO.link}</button>
-        <button class="icon-op" id="btn-reload-muse" title="刷新当前页面">${ICO.refresh}</button>
+        <button class="btn sm" id="btn-open-spaces" title="Buka Muse Spaces">${ICO.layout} Spaces</button>
+        <button class="btn sm" id="btn-export-md" title="Ekspor percakapan Muse saat ini sebagai Markdown">${ICO.download} Ekspor</button>
+        <button class="btn sm" id="btn-refresh-cur-quota" title="Sinkronkan kuota akun saat ini">${ICO.zap} Kuota</button>
+        <button class="icon-op" id="btn-muse-copy-url" title="Salin tautan halaman saat ini">${ICO.link}</button>
+        <button class="icon-op" id="btn-reload-muse" title="Segarkan halaman saat ini">${ICO.refresh}</button>
       </div>
       <div class="prompt-bar">
-        <span class="prompt-bar-label">${ICO.sparkles} 常用指令</span>
+        <span class="prompt-bar-label">${ICO.sparkles} Prompt Cepat</span>
         <div class="prompt-pills">
           ${quickPrompts
-            .map(
+           .map(
               (qp) =>
-                `<button class="prompt-pill" data-run-prompt="${esc(qp.id)}" title="${esc(qp.content)}（点击填入，Shift+点击直接发送）">${esc(qp.label)}</button>`
+                `<button class="prompt-pill" data-run-prompt="${esc(qp.id)}" title="${esc(qp.content)} (klik untuk mengisi, Shift+klik untuk langsung mengirim)">${esc(qp.label)}</button>`
             )
-            .join("")}
-          <button class="prompt-pill manage" id="btn-manage-prompts" title="管理自定义常用指令">${ICO.plus} 管理</button>
+           .join("")}
+          <button class="prompt-pill manage" id="btn-manage-prompts" title="Kelola prompt cepat kustom">${ICO.plus} Kelola</button>
         </div>
         <select class="select prompt-skill-select" id="quick-inject-skill">
-          <option value="">快捷注入 Skill…</option>
+          <option value="">Sisipkan Skill dengan cepat…</option>
           ${skillOptions}
         </select>
       </div>
       <div class="stage-empty-simple" style="opacity:0.42;pointer-events:none">
-        <p>正在呈现「${esc(acc.alias)}」的独立 Muse 会话容器…</p>
+        <p>Menampilkan kontainer sesi Muse terpisah untuk “${esc(acc.alias)}”…</p>
       </div>
     </main>
   `;
@@ -1254,9 +1259,9 @@ function renderGroupStage(): string {
       <main class="stage dotted">
         <div class="stage-empty-simple">
           <div style="width:54px;height:54px;border-radius:16px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center">${ICO.groups}</div>
-          <h2 style="font-size:19px;font-weight:750;color:var(--text-main)">创建一个 Muse 多号协作群聊</h2>
-          <p style="max-width:440px;line-height:1.6">将多个独立隔离的 Muse 账号与 OpenAI 兼容 API / 本地 CLI Agent 拉入群聊，支持并行讨论、评审流水线、A2A 接力与按额度自动选号。</p>
-          <button class="btn primary" id="btn-empty-group">${ICO.plus} 创建群聊</button>
+          <h2 style="font-size:19px;font-weight:750;color:var(--text-main)">Buat obrolan grup kolaborasi multi-akun Muse</h2>
+          <p style="max-width:440px;line-height:1.6">Masukkan beberapa akun Muse yang terisolasi dan Agent API kompatibel OpenAI / CLI lokal ke dalam grup, dengan diskusi paralel, pipeline review, estafet A2A, dan pemilihan akun otomatis berdasarkan kuota.</p>
+          <button class="btn primary" id="btn-empty-group">${ICO.plus} Buat Obrolan Grup</button>
         </div>
       </main>
     `;
@@ -1268,38 +1273,38 @@ function renderGroupStage(): string {
 
   const messagesHtml =
     g.messages.length === 0
-      ? `<div class="stage-empty-simple"><p>在下方输入问题，可点名特定成员、使用「@Muse 自动选号」按剩余额度智能路由，或直接发给全体成员。</p></div>`
+      ? `<div class="stage-empty-simple"><p>Tulis pertanyaan di bawah; sebut anggota tertentu, gunakan “@Muse Pilih Otomatis” untuk perutean cerdas berdasarkan sisa kuota, atau kirim langsung ke semua anggota.</p></div>`
       : g.messages
-          .map((msg) => {
+         .map((msg) => {
             const statusText =
               msg.status === "queued"
-                ? "排队中…"
+                ? "Mengantre…"
                 : msg.status === "sending"
-                  ? "发送中…"
+                  ? "Mengirim…"
                   : msg.status === "streaming"
-                    ? "生成中…"
+                    ? "Menghasilkan…"
                     : msg.status === "needs_auth"
-                      ? "待授权"
+                      ? "Menunggu otorisasi"
                       : msg.status === "error"
-                        ? "失败"
+                        ? "Gagal"
                         : "";
             return `
               <div class="msg-card ${msg.role}">
                 <div class="msg-head">
                   <span>${esc(msg.senderName)}</span>
                   ${msg.stageLabel ? `<span class="badge">${esc(msg.stageLabel)}</span>` : ""}
-                  ${msg.autoRoutedChannel ? `<span class="badge ok">自动选号:${esc(msg.autoRoutedChannel)}</span>` : ""}
+                  ${msg.autoRoutedChannel ? `<span class="badge ok">Pilih otomatis:${esc(msg.autoRoutedChannel)}</span>` : ""}
                   ${statusText ? `<span class="badge ${msg.status === "error" || msg.status === "needs_auth" ? "danger" : "warn"}">${statusText}</span>` : ""}
                 </div>
-                <div class="msg-body">${esc(msg.content || (msg.status === "streaming" ? "正在等待回复…" : ""))}</div>
+                <div class="msg-body">${esc(msg.content || (msg.status === "streaming" ? "Menunggu balasan…" : ""))}</div>
                 ${msg.error ? `<div class="msg-err">${esc(msg.error)}</div>` : ""}
                 ${
                   msg.role === "assistant"
                     ? `<div class="msg-foot">
-                        ${msg.content ? `<button class="btn xs ghost" data-pin-msg="${esc(msg.id)}">${ICO.pin} 沉淀上下文</button>` : ""}
+                        ${msg.content ? `<button class="btn xs ghost" data-pin-msg="${esc(msg.id)}">${ICO.pin} Simpan ke Konteks</button>` : ""}
                         ${
                           msg.status === "error" || msg.status === "needs_auth"
-                            ? `<button class="btn xs" data-retry-msg="${esc(msg.id)}">${ICO.refresh} 重试</button>`
+                            ? `<button class="btn xs" data-retry-msg="${esc(msg.id)}">${ICO.refresh} Coba Lagi</button>`
                             : ""
                         }
                       </div>`
@@ -1308,47 +1313,47 @@ function renderGroupStage(): string {
               </div>
             `;
           })
-          .join("");
+         .join("");
 
   return `
     <main class="stage">
       <div class="group-wrap">
         <div class="subbar">
           <span class="subbar-title">${esc(g.name)}</span>
-          <span class="badge muted">${g.members.length} 成员</span>
+          <span class="badge muted">${g.members.length} Anggota</span>
           <div class="spacer"></div>
-          <button class="btn sm" id="btn-group-knowledge">${ICO.book} 知识与技能 (${g.sharedSkills.filter((s) => s.enabled).length})</button>
-          <button class="btn sm" id="btn-group-pin-round">${ICO.pin} 沉淀本轮</button>
-          <button class="btn sm" id="btn-group-new-topic">${ICO.sparkles} 新话题</button>
+          <button class="btn sm" id="btn-group-knowledge">${ICO.book} Pengetahuan & Skill (${g.sharedSkills.filter((s) => s.enabled).length})</button>
+          <button class="btn sm" id="btn-group-pin-round">${ICO.pin} Simpan Putaran Ini</button>
+          <button class="btn sm" id="btn-group-new-topic">${ICO.sparkles} Topik Baru</button>
         </div>
 
         <div class="workflow-bar">
-          <span style="color:var(--text-sub);font-weight:550">协作模式</span>
+          <span style="color:var(--text-sub);font-weight:550">Mode Kolaborasi</span>
           <div class="seg-group">
-            <button class="seg-btn ${g.workflowMode === "parallel" ? "active" : ""}" data-wf-mode="parallel">并行</button>
-            <button class="seg-btn ${g.workflowMode === "review" ? "active" : ""}" data-wf-mode="review">评审流</button>
-            <button class="seg-btn ${g.workflowMode === "a2a_relay" ? "active" : ""}" data-wf-mode="a2a_relay">A2A接力</button>
+            <button class="seg-btn ${g.workflowMode === "parallel" ? "active" : ""}" data-wf-mode="parallel">Paralel</button>
+            <button class="seg-btn ${g.workflowMode === "review" ? "active" : ""}" data-wf-mode="review">Alur Review</button>
+            <button class="seg-btn ${g.workflowMode === "a2a_relay" ? "active" : ""}" data-wf-mode="a2a_relay">Estafet A2A</button>
           </div>
           ${
             g.workflowMode === "a2a_relay"
-              ? `<span style="color:var(--text-sub)">接力上限</span>
+              ? `<span style="color:var(--text-sub)">Batas estafet</span>
                  <div class="seg-group">
                    ${[1, 2, 3]
-                     .map(
+                    .map(
                        (h) =>
-                         `<button class="seg-btn ${g.maxRelayHops === h ? "active" : ""}" data-wf-hops="${h}">${h}跳</button>`
+                         `<button class="seg-btn ${g.maxRelayHops === h ? "active" : ""}" data-wf-hops="${h}">${h}lompatan</button>`
                      )
-                     .join("")}
+                    .join("")}
                  </div>`
               : ""
           }
           <span class="hint-text">
             ${
               g.workflowMode === "review"
-                ? bi("第1位出初稿 → 中间成员交叉评审 → 末位综合定稿", "1st drafts → middle review → last synthesizes")
+                ? bi("Anggota pertama membuat draf → anggota tengah saling mereview → anggota terakhir menyintesis hasil akhir", "1st drafts → middle review → last synthesizes")
                 : g.workflowMode === "a2a_relay"
-                  ? bi("成员可在回复中 @其他成员 自动接力", "Members can @mention each other to relay")
-                  : bi("所有目标成员并行响应", "All target members reply in parallel")
+                  ? bi("Anggota dapat @menyebut anggota lain dalam balasan untuk estafet otomatis", "Members can @mention each other to relay")
+                  : bi("Semua anggota tujuan membalas secara paralel", "All target members reply in parallel")
             }
           </span>
           <div class="spacer"></div>
@@ -1361,22 +1366,22 @@ function renderGroupStage(): string {
 
         <div class="chat-composer">
           <div class="chip-row">
-            <button class="chip ${isAllSelected ? "active" : ""}" id="chip-target-all">@全体成员</button>
+            <button class="chip ${isAllSelected ? "active" : ""}" id="chip-target-all">@Semua Anggota</button>
             ${
               hasMuseMember
-                ? `<button class="chip ${selectedAutoChannels.includes("muse") ? "active" : ""}" data-auto-channel="muse">${ICO.zap} @Muse 自动选号</button>`
+                ? `<button class="chip ${selectedAutoChannels.includes("muse") ? "active" : ""}" data-auto-channel="muse">${ICO.zap} @Muse Pilih Otomatis</button>`
                 : ""
             }
             ${membersList
-              .map((m) => {
+             .map((m) => {
                 const active = selectedGroupTargets.some((t) => memberId(t) === memberId(m.key));
                 return `<button class="chip ${active ? "active" : ""}" data-toggle-target="${esc(memberId(m.key))}">@${esc(m.name)}</button>`;
               })
-              .join("")}
+             .join("")}
           </div>
           <div class="composer-box">
-            <textarea id="group-input" rows="2" placeholder="输入群聊问题（⌘/Ctrl + Enter 发送，支持 @成员名 或 @Muse）…">${esc(groupDraftInput)}</textarea>
-            <button class="btn primary" id="btn-group-send" style="height:36px;padding:0 16px">${ICO.send} 发送</button>
+            <textarea id="group-input" rows="2" placeholder="Tulis pertanyaan grup (${modKeyLabel()}Enter untuk mengirim, mendukung @nama anggota atau @Muse)…">${esc(groupDraftInput)}</textarea>
+            <button class="btn primary" id="btn-group-send" style="height:36px;padding:0 16px">${ICO.send} Kirim</button>
           </div>
         </div>
       </div>
@@ -1404,11 +1409,11 @@ function renderSkillsPluginsStage(): string {
     }).join("");
 
     const groupOpts = snapshot.groupChats
-      .map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`)
-      .join("");
+     .map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`)
+     .join("");
 
     const cards = filtered
-      .map(
+     .map(
         (sk) => `
           <div class="panel-card ${sk.enabled ? "" : "disabled-card"}">
             <div class="panel-card-head">
@@ -1417,36 +1422,36 @@ function renderSkillsPluginsStage(): string {
                   <span>${esc(sk.name)}</span>
                   <span class="badge">/${esc(sk.slug)}</span>
                   <span class="badge muted">${esc(sk.category)}</span>
-                  ${sk.pluginId ? `<span class="badge ok">插件附带</span>` : ""}
+                  ${sk.pluginId ? `<span class="badge ok">Dari plugin</span>` : ""}
                 </div>
-                <div class="panel-card-desc">${esc(sk.description || "无说明")}</div>
+                <div class="panel-card-desc">${esc(sk.description || "Tanpa deskripsi")}</div>
               </div>
               <input type="checkbox" class="switch" data-toggle-skill="${esc(sk.id)}" ${sk.enabled ? "checked" : ""} />
             </div>
             <div class="skill-preview">${esc(sk.content)}</div>
             <div class="card-actions">
-              <button class="btn xs primary" data-inject-skill="${esc(sk.id)}" title="填入当前 Muse 对话框">${ICO.send} 发给 Muse</button>
+              <button class="btn xs primary" data-inject-skill="${esc(sk.id)}" title="Isi ke kotak obrolan Muse saat ini">${ICO.send} Kirim ke Muse</button>
               ${
                 snapshot!.groupChats.length > 0
-                  ? `<button class="btn xs" data-attach-skill-group="${esc(sk.id)}">${ICO.plus} 挂到群聊</button>`
+                  ? `<button class="btn xs" data-attach-skill-group="${esc(sk.id)}">${ICO.plus} Pasang ke Grup</button>`
                   : ""
               }
               <div class="spacer"></div>
-              <button class="icon-op" data-export-skill="${esc(sk.id)}" title="导出 SKILL.md">${ICO.download}</button>
-              <button class="icon-op" data-edit-skill="${esc(sk.id)}" title="编辑">${ICO.edit}</button>
-              <button class="icon-op danger" data-delete-skill="${esc(sk.id)}" title="删除">${ICO.trash}</button>
+              <button class="icon-op" data-export-skill="${esc(sk.id)}" title="Ekspor SKILL.md">${ICO.download}</button>
+              <button class="icon-op" data-edit-skill="${esc(sk.id)}" title="Edit">${ICO.edit}</button>
+              <button class="icon-op danger" data-delete-skill="${esc(sk.id)}" title="Hapus">${ICO.trash}</button>
             </div>
           </div>
         `
       )
-      .join("");
+     .join("");
 
     return `
       <main class="stage">
         <div class="subbar">
-          <span class="subbar-title">${ICO.book} Skill 技能库（兼容 SKILL.md）</span>
+          <span class="subbar-title">${ICO.book} Pustaka Skill (kompatibel SKILL.md)</span>
           <div class="spacer"></div>
-          <input class="input" id="skill-search-input" style="width:220px;padding:5px 10px;font-size:12px" placeholder="搜索技能名 / slug / 分类…" value="${esc(skillSearch)}" />
+          <input class="input" id="skill-search-input" style="width:220px;padding:5px 10px;font-size:12px" placeholder="Cari nama Skill / slug / kategori…" value="${esc(skillSearch)}" />
           ${
             snapshot.groupChats.length > 0
               ? `<select class="select" id="attach-target-group" style="width:155px;padding:5px 9px;font-size:12px">${groupOpts}</select>`
@@ -1456,13 +1461,13 @@ function renderSkillsPluginsStage(): string {
         <div class="stage-body">
           <div class="panel-card" style="margin-bottom:14px;padding:12px 14px">
             <div class="field-row" style="flex-wrap:wrap">
-              <span style="font-weight:600;font-size:12.5px">内置预设：</span>
+              <span style="font-weight:600;font-size:12.5px">Preset bawaan:</span>
               ${presetChips}
               <div class="spacer"></div>
-              <span class="hint-text">目录：<code>${esc(snapshot.settings.skillsWatchDir || snapshot.skillsDir)}</code></span>
+              <span class="hint-text">Folder:<code>${esc(snapshot.settings.skillsWatchDir || snapshot.skillsDir)}</code></span>
             </div>
           </div>
-          <div class="section-grid">${cards || `<div class="hint-text">没有匹配的技能。</div>`}</div>
+          <div class="section-grid">${cards || `<div class="hint-text">Tidak ada Skill yang cocok.</div>`}</div>
         </div>
       </main>
     `;
@@ -1479,20 +1484,20 @@ function renderSkillsPluginsStage(): string {
         ? capTargetAccountId
         : accounts.find((a) => a.id !== defaultSource)?.id || accounts[0]?.id) || "";
     const sourceOpts = accounts
-      .map((a) => `<option value="${esc(a.id)}" ${a.id === defaultSource ? "selected" : ""}>${esc(a.alias)}</option>`)
-      .join("");
+     .map((a) => `<option value="${esc(a.id)}" ${a.id === defaultSource ? "selected" : ""}>${esc(a.alias)}</option>`)
+     .join("");
     const targetOpts = accounts
-      .map((a) => {
+     .map((a) => {
         const unsynced = sharedCapabilities.filter((c) => !c.syncedAccountIds.includes(a.id)).length;
-        const suffix = sharedCapabilities.length > 0 ? ` (${bi(`待同步 ${unsynced}`, `${unsynced} pending`)})` : "";
+        const suffix = sharedCapabilities.length > 0 ? ` (${bi(`menunggu sinkron ${unsynced}`, `${unsynced} pending`)})` : "";
         return `<option value="${esc(a.id)}" ${a.id === defaultTarget ? "selected" : ""}>${esc(a.alias)}${suffix}</option>`;
       })
-      .join("");
+     .join("");
 
     const unsyncedForTarget = sharedCapabilities.filter((c) => defaultTarget && !c.syncedAccountIds.includes(defaultTarget));
 
     const capCards = sharedCapabilities
-      .map((c) => {
+     .map((c) => {
         const isSyncedToTarget = Boolean(defaultTarget && c.syncedAccountIds.includes(defaultTarget));
         const detailLine =
           c.kind === "mcp"
@@ -1505,23 +1510,23 @@ function renderSkillsPluginsStage(): string {
                 <div class="panel-card-title">
                   <span class="badge ${c.kind === "mcp" ? "ok" : ""}">${c.kind === "mcp" ? "MCP" : "Skill"}</span>
                   <span>${esc(c.name)}</span>
-                  <span class="badge muted">${bi("来源", "From")}: ${esc(c.sourceAccountAlias)}</span>
+                  <span class="badge muted">${bi("Sumber", "From")}: ${esc(c.sourceAccountAlias)}</span>
                   ${isSyncedToTarget ? `<span class="badge ok">${t("capSyncedTag", languagePref)}</span>` : ""}
                 </div>
-                <div class="panel-card-desc">${esc(c.description || bi("无说明", "No description"))}</div>
+                <div class="panel-card-desc">${esc(c.description || bi("Tanpa deskripsi", "No description"))}</div>
               </div>
               <button class="icon-op danger" data-delete-cap="${esc(c.id)}" title="${t("capDelete", languagePref)}">${ICO.trash}</button>
             </div>
             ${detailLine ? `<div class="skill-preview">${esc(detailLine)}</div>` : ""}
             <div class="card-actions">
-              <button class="btn xs primary" data-sync-one-cap="${esc(c.id)}" ${!defaultTarget ? "disabled" : ""}>${ICO.send} ${bi("同步到目标账号", "Sync to Target")}</button>
+              <button class="btn xs primary" data-sync-one-cap="${esc(c.id)}" ${!defaultTarget ? "disabled" : ""}>${ICO.send} ${bi("Sinkronkan ke Akun Tujuan", "Sync to Target")}</button>
               <div class="spacer"></div>
-              <span class="hint-text">${bi(`已同步 ${c.syncedAccountIds.length} 个号`, `Synced to ${c.syncedAccountIds.length}`)}</span>
+              <span class="hint-text">${bi(`Tersinkron ke ${c.syncedAccountIds.length} akun`, `Synced to ${c.syncedAccountIds.length}`)}</span>
             </div>
           </div>
         `;
       })
-      .join("");
+     .join("");
 
     return `
       <main class="stage">
@@ -1552,9 +1557,9 @@ function renderSkillsPluginsStage(): string {
             ${
               capPasteOpen
                 ? `<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
-                    <textarea id="cap-paste-textarea" class="textarea mono" rows="5" placeholder="${bi("粘贴 Muse 返回的 JSON 代码块…", "Paste JSON code block returned by Muse…")}">${esc(capPasteText)}</textarea>
+                    <textarea id="cap-paste-textarea" class="textarea mono" rows="5" placeholder="${bi("Tempel blok kode JSON yang dikembalikan Muse…", "Paste JSON code block returned by Muse…")}">${esc(capPasteText)}</textarea>
                     <div class="field-row">
-                      <button class="btn sm primary" id="btn-cap-import-pasted">${ICO.plus} ${bi("解析并入库", "Parse & Import")}</button>
+                      <button class="btn sm primary" id="btn-cap-import-pasted">${ICO.plus} ${bi("Parse & Simpan", "Parse & Import")}</button>
                     </div>
                   </div>`
                 : ""
@@ -1567,30 +1572,30 @@ function renderSkillsPluginsStage(): string {
   }
 
   const pluginCards = snapshot.plugins
-    .map((pl) => {
+   .map((pl) => {
       const featureBadges = [
-        pl.builtin ? `<span class="badge">内置</span>` : `<span class="badge ok">自定义</span>`,
+        pl.builtin ? `<span class="badge">Bawaan</span>` : `<span class="badge ok">Kustom</span>`,
         `<span class="badge muted">v${esc(pl.version)}</span>`,
         pl.customCss ? `<span class="badge muted">CSS</span>` : "",
         pl.slashCommands?.length ? `<span class="badge muted">${pl.slashCommands.length} Slash</span>` : "",
         pl.webhooks?.length ? `<span class="badge muted">${pl.webhooks.length} Webhook</span>` : "",
-        pl.bundledSkills?.length ? `<span class="badge muted">${pl.bundledSkills.length} 技能</span>` : "",
+        pl.bundledSkills?.length ? `<span class="badge muted">${pl.bundledSkills.length} Skill</span>` : "",
       ]
-        .filter(Boolean)
-        .join("");
+       .filter(Boolean)
+       .join("");
 
       const webhooksHtml =
         pl.enabled && pl.webhooks?.length
           ? `<div style="display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px dashed var(--border)">
               ${pl.webhooks
-                .map(
+               .map(
                   (wh) => `
                 <div class="field-row">
-                  <input class="input" data-wh-input="${esc(pl.id)}:${esc(wh.id)}" placeholder="输入参数传递给 ${esc(wh.name)}…" style="padding:5px 9px;font-size:12px" />
+                  <input class="input" data-wh-input="${esc(pl.id)}:${esc(wh.id)}" placeholder="Masukkan parameter untuk diteruskan ke ${esc(wh.name)}…" style="padding:5px 9px;font-size:12px" />
                   <button class="btn xs primary" data-run-wh="${esc(pl.id)}:${esc(wh.id)}">${ICO.play} ${esc(wh.name)}</button>
                 </div>`
                 )
-                .join("")}
+               .join("")}
             </div>`
           : "";
 
@@ -1613,24 +1618,24 @@ function renderSkillsPluginsStage(): string {
               pl.id === "builtin-custom-theme-css" ||
               pl.id === "builtin-quota-keepalive" ||
               !pl.builtin
-                ? `<button class="btn xs" data-config-plugin="${esc(pl.id)}">${ICO.sliders} 配置</button>`
+                ? `<button class="btn xs" data-config-plugin="${esc(pl.id)}">${ICO.sliders} Konfigurasi</button>`
                 : ""
             }
             <div class="spacer"></div>
-            <button class="icon-op" data-export-plugin="${esc(pl.id)}" title="导出插件 JSON">${ICO.download}</button>
-            ${!pl.builtin ? `<button class="icon-op danger" data-delete-plugin="${esc(pl.id)}" title="卸载插件">${ICO.trash}</button>` : ""}
+            <button class="icon-op" data-export-plugin="${esc(pl.id)}" title="Ekspor JSON Plugin">${ICO.download}</button>
+            ${!pl.builtin ? `<button class="icon-op danger" data-delete-plugin="${esc(pl.id)}" title="Copot Plugin">${ICO.trash}</button>` : ""}
           </div>
         </div>
       `;
     })
-    .join("");
+   .join("");
 
   return `
     <main class="stage">
       <div class="subbar">
-        <span class="subbar-title">${ICO.puzzle} Muse 插件管理</span>
+        <span class="subbar-title">${ICO.puzzle} Manajemen Plugin Muse</span>
         <div class="spacer"></div>
-        <button class="btn sm primary" id="btn-top-install-plugin">${ICO.plus} 安装自定义插件</button>
+        <button class="btn sm primary" id="btn-top-install-plugin">${ICO.plus} Pasang Plugin Kustom</button>
       </div>
       <div class="stage-body">
         <div class="section-grid">${pluginCards}</div>
@@ -1654,57 +1659,57 @@ function renderSyncStage(): string {
         <div class="centered-canvas">
           <div class="canvas-header">
             <div>
-              <h1>加密备份与云同步</h1>
-              <p>所有账号 Cookie、代理配置、群聊记录与 Skill/插件均采用本地 AES-256-GCM 端到端加密。</p>
+              <h1>Backup Terenkripsi & Sinkronisasi Cloud</h1>
+              <p>Cookie semua akun, konfigurasi proxy, riwayat obrolan grup, dan Skill/plugin dienkripsi ujung-ke-ujung secara lokal dengan AES-256-GCM.</p>
             </div>
           </div>
           ${noticeHtml}
 
           <div class="panel-card">
-            <div class="panel-card-title">${ICO.lock} 本地加密备份文件（.musebackup）</div>
-            <div class="panel-card-desc">口令仅在本地用于 PBKDF2-SHA256 密钥派生与加解密，绝不上传。导入采用增量合并，不会覆盖本地已有数据。</div>
+            <div class="panel-card-title">${ICO.lock} File Backup Terenkripsi Lokal (.musebackup)</div>
+            <div class="panel-card-desc">Kata sandi hanya dipakai lokal untuk derivasi kunci PBKDF2-SHA256 dan enkripsi/dekripsi, tidak pernah diunggah. Impor memakai penggabungan inkremental dan tidak menimpa data lokal yang ada.</div>
             <div class="field">
-              <label>加密 / 解密口令（至少 4 位）</label>
-              <input id="sync-passphrase" class="input" type="password" placeholder="输入自定义口令…" value="${esc(syncPassphrase)}" />
+              <label>Kata sandi enkripsi / dekripsi (minimal 4 karakter)</label>
+              <input id="sync-passphrase" class="input" type="password" placeholder="Masukkan kata sandi kustom…" value="${esc(syncPassphrase)}" />
             </div>
             <div class="field-row">
-              <button class="btn primary" id="btn-export-backup">${ICO.download} 导出加密备份</button>
-              <button class="btn" id="btn-import-backup">${ICO.upload} 导入并增量合并</button>
+              <button class="btn primary" id="btn-export-backup">${ICO.download} Ekspor Backup Terenkripsi</button>
+              <button class="btn" id="btn-import-backup">${ICO.upload} Impor & Gabung Inkremental</button>
             </div>
           </div>
 
           <div class="panel-card">
-            <div class="panel-card-title">${ICO.sync} WebDAV 端到端加密云同步</div>
-            <div class="panel-card-desc">兼容坚果云、Nextcloud、AList / OpenList、NAS 等标准 WebDAV 服务（公网强制 HTTPS，局域网支持 HTTP）。</div>
+            <div class="panel-card-title">${ICO.sync} Sinkronisasi Cloud WebDAV Terenkripsi Ujung-ke-Ujung</div>
+            <div class="panel-card-desc">Kompatibel dengan layanan WebDAV standar seperti Jianguoyun, Nextcloud, AList / OpenList, dan NAS (HTTPS wajib di internet publik, HTTP didukung di jaringan lokal).</div>
             <div class="field">
-              <label>WebDAV 目录地址</label>
-              <input id="wd-url" class="input" placeholder="例如 https://dav.jianguoyun.com/dav/muse-switcher/" value="${esc(wd.url)}" />
+              <label>Alamat Folder WebDAV</label>
+              <input id="wd-url" class="input" placeholder="Mis. https://dav.jianguoyun.com/dav/muse-hub/" value="${esc(wd.url)}" />
             </div>
             <div class="field-row">
               <div class="field" style="flex:1">
-                <label>用户名</label>
+                <label>Nama pengguna</label>
                 <input id="wd-user" class="input" value="${esc(wd.username)}" />
               </div>
               <div class="field" style="flex:1">
-                <label>应用密码</label>
+                <label>Kata sandi aplikasi</label>
                 <input id="wd-pass" class="input" type="password" value="${esc(wd.password)}" />
               </div>
               <div class="field" style="flex:1">
-                <label>同步文件名</label>
+                <label>Nama file sinkronisasi</label>
                 <input id="wd-file" class="input" value="${esc(wd.filename)}" />
               </div>
             </div>
             <div class="field-row">
-              <button class="btn" id="btn-wd-test">测试连接</button>
-              <button class="btn primary" id="btn-wd-push">${ICO.upload} 加密上传</button>
-              <button class="btn" id="btn-wd-pull">${ICO.download} 拉取合并</button>
+              <button class="btn" id="btn-wd-test">Tes Koneksi</button>
+              <button class="btn primary" id="btn-wd-push">${ICO.upload} Unggah Terenkripsi</button>
+              <button class="btn" id="btn-wd-pull">${ICO.download} Tarik & Gabung</button>
             </div>
           </div>
 
           <div class="panel-card">
-            <div class="panel-card-title">${ICO.puzzle} 从旧版 Chrome 扩展迁移</div>
-            <div class="panel-card-desc">选择旧版扩展导出的 <code>muse-accounts-YYYY-MM-DD.json</code>，一键迁移全部账号与登录态到独立桌面容器。</div>
-            <div><button class="btn" id="btn-import-legacy-chrome">${ICO.upload} 导入旧版扩展 JSON</button></div>
+            <div class="panel-card-title">${ICO.puzzle} Migrasi dari Ekstensi Chrome Lama</div>
+            <div class="panel-card-desc">Pilih <code>muse-accounts-YYYY-MM-DD.json</code> hasil ekspor ekstensi lama untuk memigrasi semua akun dan status login ke kontainer desktop terpisah dengan sekali klik.</div>
+            <div><button class="btn" id="btn-import-legacy-chrome">${ICO.upload} Impor JSON Ekstensi Lama</button></div>
           </div>
         </div>
       </div>
@@ -1742,23 +1747,23 @@ function renderSettingsStage(): string {
             <div class="panel-card-head">
               <div>
                 <div class="panel-card-title">
-                  ${ICO.sparkles} 软件更新与自动升级
-                  <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
+                  ${ICO.sparkles} Pembaruan Perangkat Lunak & Upgrade Otomatis
+                  <span class="badge muted">Saat ini v${esc(snapshot.appVersion)}</span>
                   ${
                     upd?.hasUpdate && upd.latestVersion
-                      ? `<span class="badge">新版本 v${esc(upd.latestVersion)}</span>`
+                      ? `<span class="badge">Versi baru v${esc(upd.latestVersion)}</span>`
                       : upd?.status === "up_to_date"
-                        ? `<span class="badge ok">已是最新</span>`
+                        ? `<span class="badge ok">Sudah terbaru</span>`
                         : ""
                   }
                 </div>
-                <div class="panel-card-desc">${esc(upd?.message || "从 GitHub Releases 检查新版本，并支持一键下载、自动替换与重启。")}</div>
+                <div class="panel-card-desc">${esc(upd?.message || "Periksa versi baru dari GitHub Releases, dengan unduhan sekali klik, penggantian otomatis, dan restart.")}</div>
               </div>
               <div class="field-row">
-                <button class="btn sm" id="btn-check-updates" ${isChecking || isUpdating ? "disabled" : ""}>${ICO.refresh} ${isChecking ? "检查中…" : "检查更新"}</button>
+                <button class="btn sm" id="btn-check-updates" ${isChecking || isUpdating ? "disabled" : ""}>${ICO.refresh} ${isChecking ? "Memeriksa…" : "Periksa Pembaruan"}</button>
                 ${
                   upd?.hasUpdate
-                    ? `<button class="btn sm primary" id="btn-open-update-modal-settings" ${isUpdating ? "disabled" : ""}>${ICO.download} ${isUpdating ? `更新中 ${pct}%` : "立即自动更新"}</button>`
+                    ? `<button class="btn sm primary" id="btn-open-update-modal-settings" ${isUpdating ? "disabled" : ""}>${ICO.download} ${isUpdating ? `Memperbarui ${pct}%` : "Perbarui Otomatis Sekarang"}</button>`
                     : ""
                 }
               </div>
@@ -1766,82 +1771,82 @@ function renderSettingsStage(): string {
             ${
               isUpdating
                 ? `<div class="update-banner">
-                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd?.message || "正在更新…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
+                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd?.message || "Sedang memperbarui…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
                     <div class="quota-bar"><div class="quota-fill" data-upd-progress-bar="1" style="width:${pct}%"></div></div>
                   </div>`
                 : ""
             }
             <div class="toggle-row" style="border-top:1px solid var(--border);padding-top:10px">
               <div>
-                <strong>启动时自动检查更新</strong>
-                <small>后台静默检测 GitHub Releases 新版本，有更新时在顶部栏轻提示。</small>
+                <strong>Periksa pembaruan otomatis saat startup</strong>
+                <small>Mendeteksi versi baru GitHub Releases secara diam-diam di latar; pemberitahuan ringan muncul di bilah atas bila ada pembaruan.</small>
               </div>
               <input type="checkbox" class="switch" id="set-auto-updates" ${st.autoCheckUpdates === true ? "checked" : ""} />
             </div>
           </div>
 
           <div class="panel-card">
-            <div class="panel-card-title">常规与保活</div>
+            <div class="panel-card-title">Umum & Jaga Tetap Aktif</div>
             <div class="toggle-row">
               <div>
-                <strong>工具权限自动审批（Muse 前台与后台保活账号）</strong>
-                <small>自动点击单次授权按钮（「允许一次」「允许」等），严格拦截删除、退出、支付、改密等高危操作。</small>
+                <strong>Persetujuan izin alat otomatis (akun Muse di latar depan dan latar)</strong>
+                <small>Mengklik otomatis tombol otorisasi sekali pakai (“Izinkan sekali”, “Izinkan”, dll.), dan memblokir ketat operasi berisiko tinggi seperti menghapus, keluar, membayar, dan mengganti kata sandi.</small>
               </div>
               <input type="checkbox" class="switch" id="set-auto-approve" ${st.autoApprove ? "checked" : ""} />
             </div>
             <div class="toggle-row">
               <div>
-                <strong>同网络最大预热账号数</strong>
-                <small>未单独配置代理的账号共用同一网络出口；默认最多预热 2 个最近使用的账号，兼顾秒切与账号安全。配置了独立代理的账号不受此上限限制。</small>
+                <strong>Jumlah maksimum akun yang disiapkan dalam jaringan yang sama</strong>
+                <small>Akun tanpa proxy khusus berbagi jalur keluar jaringan yang sama; secara bawaan paling banyak 2 akun terakhir yang disiapkan, menyeimbangkan ganti instan dan keamanan akun. Akun dengan proxy khusus tidak dibatasi batas ini.</small>
               </div>
               <select id="set-same-proxy-limit" class="select" style="width:168px">
                 ${[
-                  { v: 1, label: "仅当前 1 个（最稳妥）" },
-                  { v: 2, label: "最多 2 个（推荐）" },
-                  { v: 3, label: "最多 3 个（更流畅）" },
-                  { v: 8, label: "最多 8 个（全预热）" },
+                  { v: 1, label: "Hanya 1 akun saat ini (paling aman)" },
+                  { v: 2, label: "Maksimum 2 (disarankan)" },
+                  { v: 3, label: "Maksimum 3 (lebih lancar)" },
+                  { v: 8, label: "Maksimum 8 (semua disiapkan)" },
                 ]
-                  .map((opt) => {
+                 .map((opt) => {
                     const cur = st.isolateSameProxyKeepAlive ? 1 : (st.sameProxyWarmLimit ?? 2);
                     const matched = cur === opt.v || (opt.v === 8 && cur > 3);
                     return `<option value="${opt.v}" ${matched ? "selected" : ""}>${opt.label}</option>`;
                   })
-                  .join("")}
+                 .join("")}
               </select>
             </div>
             <div class="toggle-row">
               <div>
-                <strong>后台账号静默休眠（降低同 IP 风控）</strong>
-                <small>切走后自动暂停隐藏账号的后台长连接与心跳请求，减少同网络下的并发活动并节省内存与电量；切回时自动无感恢复。</small>
+                <strong>Akun latar tidur diam-diam (mengurangi kontrol risiko IP yang sama)</strong>
+                <small>Setelah beralih, koneksi panjang dan permintaan heartbeat akun tersembunyi dijeda otomatis untuk mengurangi aktivitas bersamaan dalam jaringan yang sama serta menghemat memori dan baterai; saat kembali, pulih otomatis tanpa terasa.</small>
               </div>
               <input type="checkbox" class="switch" id="set-pause-bg-conns" ${st.pauseBackgroundConnections !== false ? "checked" : ""} />
             </div>
             <div class="toggle-row">
               <div>
-                <strong>后台任务完成与授权提醒（macOS 系统通知）</strong>
-                <small>当后台或最小化的 Muse 账号完成回复，或等待授权确认时，发送系统通知，点击直达对应账号。</small>
+                <strong>Pengingat tugas latar selesai & otorisasi (notifikasi sistem)</strong>
+                <small>Saat akun Muse di latar atau diminimalkan selesai membalas, atau menunggu konfirmasi otorisasi, kirim notifikasi sistem; klik untuk langsung membuka akun tersebut.</small>
               </div>
               <input type="checkbox" class="switch" id="set-desktop-notify" ${st.desktopNotifications !== false ? "checked" : ""} />
             </div>
             <div class="toggle-row">
               <div>
-                <strong>关闭窗口时最小化到系统托盘</strong>
-                <small>保留菜单栏快捷入口与后台保活状态。</small>
+                <strong>Minimalkan ke system tray saat jendela ditutup</strong>
+                <small>Mempertahankan pintasan system tray dan status jaga-aktif di latar.</small>
               </div>
               <input type="checkbox" class="switch" id="set-tray" ${st.minimizeToTray ? "checked" : ""} />
             </div>
             <div class="toggle-row">
               <div>
-                <strong>后台静默保活 / 额度巡检间隔</strong>
-                <small>设为 0 表示仅手动刷新。</small>
+                <strong>Interval jaga-aktif diam-diam di latar / pemeriksaan kuota</strong>
+                <small>Nilai 0 berarti hanya penyegaran manual.</small>
               </div>
               <select id="set-sync-interval" class="select" style="width:140px">
                 ${[0, 5, 15, 30, 60]
-                  .map(
+                 .map(
                     (m) =>
-                      `<option value="${m}" ${st.silentSyncIntervalMins === m ? "selected" : ""}>${m === 0 ? "仅手动 (0)" : `每 ${m} 分钟`}</option>`
+                      `<option value="${m}" ${st.silentSyncIntervalMins === m ? "selected" : ""}>${m === 0 ? "Manual saja (0)" : `Setiap ${m} menit`}</option>`
                   )
-                  .join("")}
+                 .join("")}
               </select>
             </div>
             <div class="toggle-row">
@@ -1850,9 +1855,10 @@ function renderSettingsStage(): string {
                 <small>${t("settingsLangDesc", languagePref)}</small>
               </div>
               <select id="set-language" class="select" style="width:140px">
-                <option value="auto" ${languagePref === "auto" ? "selected" : ""}>${t("settingsLangAuto", languagePref)}</option>
-                <option value="zh-CN" ${languagePref === "zh-CN" ? "selected" : ""}>简体中文</option>
+                <option value="id-ID" ${languagePref === "id-ID" ? "selected" : ""}>Bahasa Indonesia</option>
                 <option value="en-US" ${languagePref === "en-US" ? "selected" : ""}>English</option>
+                <option value="zh-CN" ${languagePref === "zh-CN" ? "selected" : ""}>简体中文</option>
+                <option value="auto" ${languagePref === "auto" ? "selected" : ""}>${t("settingsLangAuto", languagePref)}</option>
               </select>
             </div>
             <div class="toggle-row">
@@ -1868,8 +1874,8 @@ function renderSettingsStage(): string {
             </div>
             <div class="toggle-row">
               <div>
-                <strong>${bi("随头像动态强调色（可选）", "Dynamic Avatar Accent (Optional)")}</strong>
-                <small>${bi("开启后自动提取当前 Muse 头像主色调微调界面强调色；关闭则保持默认主题色。", "Subtly adapts accent color from active Muse avatar; off keeps default accent.")}</small>
+                <strong>${bi("Warna aksen dinamis mengikuti avatar (opsional)", "Dynamic Avatar Accent (Optional)")}</strong>
+                <small>${bi("Bila aktif, warna dominan avatar Muse saat ini diambil otomatis untuk menyesuaikan warna aksen antarmuka; bila nonaktif, warna tema bawaan dipertahankan.", "Subtly adapts accent color from active Muse avatar; off keeps default accent.")}</small>
               </div>
               <input type="checkbox" class="switch" id="set-dynamic-accent" ${dynamicAvatarAccent ? "checked" : ""} />
             </div>
@@ -1887,31 +1893,31 @@ function renderSettingsStage(): string {
           </div>
 
           <div class="panel-card">
-            <div class="panel-card-title">Muse 站点选择器适配器覆盖（高级）</div>
-            <div class="panel-card-desc">当 muse.ai 前端 DOM 更新导致群聊无法定位输入框或回复区域时，可在此覆盖选择器配置（JSON 数组）。</div>
-            <textarea id="site-adapters-json" class="textarea mono" rows="8" placeholder="留空表示使用内置 Muse 适配规则…">${esc(snapshot.siteAdapters.overrideJson || JSON.stringify(snapshot.siteAdapters.adapters[0], null, 2))}</textarea>
+            <div class="panel-card-title">Override Adapter Selektor Situs Muse (lanjutan)</div>
+            <div class="panel-card-desc">Bila pembaruan DOM frontend muse.ai membuat obrolan grup tidak dapat menemukan kotak input atau area balasan, konfigurasi selektor dapat dioverride di sini (array JSON).</div>
+            <textarea id="site-adapters-json" class="textarea mono" rows="8" placeholder="Kosongkan untuk memakai aturan adapter Muse bawaan…">${esc(snapshot.siteAdapters.overrideJson || JSON.stringify(snapshot.siteAdapters.adapters[0], null, 2))}</textarea>
             <div class="field-row">
-              <button class="btn primary" id="btn-save-adapters">保存适配覆盖</button>
-              <button class="btn" id="btn-reset-adapters">恢复默认</button>
+              <button class="btn primary" id="btn-save-adapters">Simpan Override Adapter</button>
+              <button class="btn" id="btn-reset-adapters">Pulihkan Bawaan</button>
             </div>
           </div>
 
           <div class="panel-card">
             <div class="panel-card-head">
               <div>
-                <div class="panel-card-title">${ICO.github} 开源仓库与反馈</div>
-                <div class="panel-card-desc">喜欢欢迎点个 Star 支持，有新需求或问题欢迎提交 Issue。</div>
+                <div class="panel-card-title">${ICO.github} Repositori Open Source & Masukan</div>
+                <div class="panel-card-desc">Jika suka, beri Star sebagai dukungan; kebutuhan atau masalah baru silakan buat Issue.</div>
               </div>
               <div class="field-row">
                 <button class="btn sm primary" data-open-url="${GITHUB_REPO_URL}">${ICO.github} Star</button>
-                <button class="btn sm" data-open-url="${GITHUB_ISSUE_URL}">${ICO.messageCircle} 提 Issue</button>
+                <button class="btn sm" data-open-url="${GITHUB_ISSUE_URL}">${ICO.messageCircle} Buat Issue</button>
               </div>
             </div>
           </div>
 
           <div class="panel-card">
-            <div class="panel-card-title">本地数据目录</div>
-            <div class="hint-text">数据目录：<code>${esc(snapshot.userDataDir)}</code><br/>Skills 目录：<code>${esc(snapshot.skillsDir)}</code></div>
+            <div class="panel-card-title">Folder Data Lokal</div>
+            <div class="hint-text">Folder data: <code>${esc(snapshot.userDataDir)}</code><br/>Folder Skills: <code>${esc(snapshot.skillsDir)}</code></div>
           </div>
         </div>
       </div>
@@ -1945,37 +1951,37 @@ function renderModal(): string {
     const remotePairUrl = st?.remotePairUrl || "";
 
     const statusBadge = !cfg.enabled
-      ? `<span class="relay-status-pill">未开启</span>`
+      ? `<span class="relay-status-pill">Belum aktif</span>`
       : rm.tab === "remote"
         ? st?.remoteConnected
-          ? `<span class="relay-status-pill ok">● 公网加密中继已连接${st.connectedPeers > 0 ? ` · ${st.connectedPeers} 台手机在线` : ""}</span>`
-          : `<span class="relay-status-pill">${cfg.relayUrl ? "正在连接公网中继…" : "未填写中继地址"}</span>`
+          ? `<span class="relay-status-pill ok">● Relay terenkripsi internet publik terhubung${st.connectedPeers > 0 ? ` · ${st.connectedPeers} ponsel online` : ""}</span>`
+          : `<span class="relay-status-pill">${cfg.relayUrl ? "Menghubungkan ke relay internet publik…" : "Alamat relay belum diisi"}</span>`
         : st?.running
-          ? `<span class="relay-status-pill ok">● 局域网服务运行中 (端口 ${st.port})</span>`
-          : `<span class="relay-status-pill">正在启动局域网服务…</span>`;
+          ? `<span class="relay-status-pill ok">● Layanan jaringan lokal berjalan (port ${st.port})</span>`
+          : `<span class="relay-status-pill">Memulai layanan jaringan lokal…</span>`;
 
     return `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="${modalBoxCls}" style="max-width:560px">
           <div class="modal-head">
-            <span>${ICO.phone} 手机互联 · Muse Relay</span>
+            <span>${ICO.phone} Relay Ponsel · Muse Relay</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body" style="gap:14px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
               <div>
-                <div style="font-weight:650;font-size:14px">启用手机端远程连接</div>
-                <div class="hint-text">电脑保持开机时，手机浏览器扫码即可像 App 一样控制所有 Muse 账号与群聊</div>
+                <div style="font-weight:650;font-size:14px">Aktifkan koneksi jarak jauh dari ponsel</div>
+                <div class="hint-text">Saat komputer tetap menyala, pindai QR dengan browser ponsel untuk mengontrol semua akun Muse dan obrolan grup seperti aplikasi</div>
               </div>
               <button class="btn sm ${cfg.enabled ? "primary" : ""}" id="btn-relay-toggle">
-                ${cfg.enabled ? "已开启 · 点击关闭" : "立即开启"}
+                ${cfg.enabled ? "Aktif · klik untuk menonaktifkan" : "Aktifkan Sekarang"}
               </button>
             </div>
 
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
               <div class="seg-group">
-                <button class="seg-btn ${rm.tab === "lan" ? "active" : ""}" id="btn-relay-tab-lan">局域网 / Tailscale 直连</button>
-                <button class="seg-btn ${rm.tab === "remote" ? "active" : ""}" id="btn-relay-tab-remote">公网加密中继 (4G/5G)</button>
+                <button class="seg-btn ${rm.tab === "lan" ? "active" : ""}" id="btn-relay-tab-lan">Koneksi langsung jaringan lokal / Tailscale</button>
+                <button class="seg-btn ${rm.tab === "remote" ? "active" : ""}" id="btn-relay-tab-remote">Relay terenkripsi internet publik (4G/5G)</button>
               </div>
               ${statusBadge}
             </div>
@@ -1991,49 +1997,49 @@ function renderModal(): string {
                 <div class="relay-qr-wrap">
                   <div class="relay-qr-box">${makeQrSvg(activeLanPairUrl)}</div>
                   <div class="relay-qr-info">
-                    <div style="font-weight:650;font-size:13.5px">手机相机扫码即用（可添加到主屏幕）</div>
+                    <div style="font-weight:650;font-size:13.5px">Pindai dengan kamera ponsel untuk langsung memakai (dapat ditambahkan ke layar utama)</div>
                     ${
                       lanUrls.length > 1
                         ? `<div class="field" style="margin:0">
                             <select id="m-relay-lan-select" class="input" style="padding:5px 8px;font-size:12px">
                               ${lanUrls
-                                .map(
+                               .map(
                                   (u, i) =>
                                     `<option value="${i}" ${i === safeIdx ? "selected" : ""}>${esc(u)}${u.includes("100.") ? " (Tailscale)" : ""}</option>`
                                 )
-                                .join("")}
+                               .join("")}
                             </select>
                           </div>`
                         : ""
                     }
                     <div class="relay-url-box">${esc(activeLanPairUrl)}</div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
-                      <button class="btn sm primary" id="btn-copy-lan-pair">复制配对链接</button>
-                      <button class="btn sm" id="btn-open-lan-preview">本机浏览器预览</button>
+                      <button class="btn sm primary" id="btn-copy-lan-pair">Salin Tautan Pairing</button>
+                      <button class="btn sm" id="btn-open-lan-preview">Pratinjau di Browser Komputer Ini</button>
                     </div>
                   </div>
                 </div>
               `
-                  : `<div class="hint-text" style="padding:18px;text-align:center;background:var(--panel-subtle);border-radius:12px">点击上方「立即开启」后，将自动生成局域网 / Tailscale 扫码配对二维码。</div>`
+                  : `<div class="hint-text" style="padding:18px;text-align:center;background:var(--panel-subtle);border-radius:12px">Setelah mengklik “Aktifkan Sekarang” di atas, kode QR pairing jaringan lokal / Tailscale akan dibuat otomatis.</div>`
               }
               <div class="field" style="display:flex;flex-direction:row;align-items:center;gap:10px;margin:0">
-                <label style="margin:0;white-space:nowrap">监听端口</label>
+                <label style="margin:0;white-space:nowrap">Port listen</label>
                 <input id="m-relay-port" class="input" type="number" min="1024" max="65535" value="${esc(rm.portInput)}" style="width:110px" />
-                <button class="btn sm" id="btn-save-relay-port">应用端口</button>
-                <span class="hint-text">手机需与电脑在同一 Wi-Fi 或 Tailscale 虚拟局域网</span></div><div class="msg-err">⚠️ Keamanan: relay LAN memakai HTTP tanpa enkripsi — token pairing & isi chat bisa disadap di jaringan yang sama. Hanya aktifkan di Wi-Fi rumah tepercaya atau Tailscale, dan jangan bagikan QR/link pairing.</div><div style="display:none">
+                <button class="btn sm" id="btn-save-relay-port">Terapkan Port</button>
+                <span class="hint-text">Ponsel harus berada di Wi-Fi yang sama dengan komputer atau jaringan virtual Tailscale</span></div><div class="msg-err">⚠️ Keamanan: relay LAN memakai HTTP tanpa enkripsi — token pairing & isi chat bisa disadap di jaringan yang sama. Hanya aktifkan di Wi-Fi rumah tepercaya atau Tailscale, dan jangan bagikan QR/link pairing.</div><div style="display:none">
               </div>
             `
                 : `
               <div class="field" style="margin:0">
-                <label>Cloudflare Worker 中继地址（AES-256-GCM 端到端加密，服务器看不到明文）</label>
+                <label>Alamat relay Cloudflare Worker (enkripsi ujung-ke-ujung AES-256-GCM, server tidak dapat melihat teks asli)</label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <input id="m-relay-url" class="input mono" value="${esc(rm.relayUrlInput)}" placeholder="例如：wss://muse-switcher-relay.your-name.workers.dev" style="flex:1;min-width:220px" />
-                  <button class="btn sm" id="btn-test-relay-url" ${rm.testing ? "disabled" : ""}>${rm.testing ? "检测中…" : "测试中继"}</button>
-                  <button class="btn sm primary" id="btn-save-relay-url" ${rm.testing ? "disabled" : ""}>保存并连接</button>
+                  <input id="m-relay-url" class="input mono" value="${esc(rm.relayUrlInput)}" placeholder="Mis.: wss://muse-hub-relay.your-name.workers.dev" style="flex:1;min-width:220px" />
+                  <button class="btn sm" id="btn-test-relay-url" ${rm.testing ? "disabled" : ""}>${rm.testing ? "Memeriksa…" : "Tes Relay"}</button>
+                  <button class="btn sm primary" id="btn-save-relay-url" ${rm.testing ? "disabled" : ""}>Simpan & Hubungkan</button>
                 </div>
                 <div class="hint-text">
-                  免费自建（每天 10 万次免费请求，支持直接粘贴 https:// 或 wss://）：
-                  <a href="#" data-open-url="https://github.com/henset11/muse-hub/tree/main/relay-worker">查看 1 分钟部署说明</a>
+                  Buat sendiri gratis (100 ribu permintaan gratis per hari, mendukung tempel langsung https:// atau wss://):
+                  <a href="#" data-open-url="https://github.com/henset11/muse-hub/tree/main/relay-worker">Lihat panduan deploy 1 menit</a>
                 </div>
               </div>
 
@@ -2045,7 +2051,7 @@ function renderModal(): string {
                       </div>
                       <div class="relay-diag-steps">
                         ${rm.diagResult.steps
-                          .map(
+                         .map(
                             (step) => `
                             <div class="relay-diag-step ${step.ok ? "ok" : "err"}">
                               <span class="relay-diag-dot">${step.ok ? "✓" : "✕"}</span>
@@ -2053,7 +2059,7 @@ function renderModal(): string {
                               <span class="relay-diag-det">${esc(step.detail)}</span>
                             </div>`
                           )
-                          .join("")}
+                         .join("")}
                       </div>
                       ${rm.diagResult.hint ? `<div class="relay-diag-hint">💡 ${esc(rm.diagResult.hint)}</div>` : ""}
                     </div>`
@@ -2062,16 +2068,16 @@ function renderModal(): string {
 
               <div class="relay-trouble-box">
                 <button class="relay-trouble-toggle" id="btn-toggle-troubleshoot" type="button">
-                  <span>🔧 部署报错 / 不确定好没好？粘贴终端输出一键排障</span>
+                  <span>🔧 Error deploy / tidak yakin sudah beres? Tempel output terminal untuk diagnosis sekali klik</span>
                   <span>${rm.troubleshootOpen ? "▴" : "▾"}</span>
                 </button>
                 ${
                   rm.troubleshootOpen
                     ? `<div class="relay-trouble-body">
-                        <textarea id="m-relay-troubleshoot" class="input textarea mono" rows="3" placeholder="把终端的报错信息（如 ✘ [ERROR] ...）或部署后打印的网址整段粘贴到这里…">${esc(rm.troubleshootInput || "")}</textarea>
+                        <textarea id="m-relay-troubleshoot" class="input textarea mono" rows="3" placeholder="Tempel seluruh pesan error terminal (mis. ✘ [ERROR]...) atau URL yang dicetak setelah deploy di sini…">${esc(rm.troubleshootInput || "")}</textarea>
                         <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-                          <span class="hint-text">自动识别常见部署报错，或自动提取网址并实测连通性</span>
-                          <button class="btn sm primary" id="btn-run-troubleshoot" ${rm.testing ? "disabled" : ""}>立即诊断</button>
+                          <span class="hint-text">Mengenali error deploy umum secara otomatis, atau mengekstrak URL dan menguji konektivitasnya</span>
+                          <button class="btn sm primary" id="btn-run-troubleshoot" ${rm.testing ? "disabled" : ""}>Diagnosis Sekarang</button>
                         </div>
                         ${
                           rm.troubleshootOutcome
@@ -2083,13 +2089,13 @@ function renderModal(): string {
                                       ? "⚠️"
                                       : "❌"
                                 } ${esc(rm.troubleshootOutcome.title)}</div>
-                                <div class="relay-diag-hint" style="margin-top:4px"><strong>原因：</strong>${esc(rm.troubleshootOutcome.reason)}</div>
-                                <div class="relay-diag-hint" style="margin-top:4px"><strong>解决：</strong>${esc(rm.troubleshootOutcome.solution)}</div>
+                                <div class="relay-diag-hint" style="margin-top:4px"><strong>Penyebab: </strong>${esc(rm.troubleshootOutcome.reason)}</div>
+                                <div class="relay-diag-hint" style="margin-top:4px"><strong>Solusi: </strong>${esc(rm.troubleshootOutcome.solution)}</div>
                                 ${
                                   rm.troubleshootOutcome.fixCommand
                                     ? `<div class="relay-cmd-row">
                                         <code>${esc(rm.troubleshootOutcome.fixCommand)}</code>
-                                        <button class="btn sm" id="btn-copy-fix-cmd" data-cmd="${esc(rm.troubleshootOutcome.fixCommand)}">复制命令</button>
+                                        <button class="btn sm" id="btn-copy-fix-cmd" data-cmd="${esc(rm.troubleshootOutcome.fixCommand)}">Salin Perintah</button>
                                       </div>`
                                     : ""
                                 }
@@ -2106,23 +2112,23 @@ function renderModal(): string {
                 <div class="relay-qr-wrap">
                   <div class="relay-qr-box">${makeQrSvg(remotePairUrl)}</div>
                   <div class="relay-qr-info">
-                    <div style="font-weight:650;font-size:13.5px">4G / 5G 外网端到端加密配对码</div>
-                    <div class="hint-text">加密密钥仅保存在二维码与本地设备中，中继服务器仅转发密文。</div>
+                    <div style="font-weight:650;font-size:13.5px">Kode pairing terenkripsi ujung-ke-ujung internet 4G / 5G</div>
+                    <div class="hint-text">Kunci enkripsi hanya disimpan di kode QR dan perangkat lokal; server relay hanya meneruskan teks terenkripsi.</div>
                     <div class="relay-url-box">${esc(remotePairUrl)}</div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
-                      <button class="btn sm primary" id="btn-copy-remote-pair">复制外网配对链接</button>
+                      <button class="btn sm primary" id="btn-copy-remote-pair">Salin Tautan Pairing Internet</button>
                     </div>
                   </div>
                 </div>
               `
-                  : `<div class="hint-text" style="padding:16px;text-align:center;background:var(--panel-subtle);border-radius:12px">填入你的 Cloudflare Worker 中继地址并开启服务后，这里会生成外网端到端加密配对二维码。</div>`
+                  : `<div class="hint-text" style="padding:16px;text-align:center;background:var(--panel-subtle);border-radius:12px">Setelah alamat relay Cloudflare Worker diisi dan layanan diaktifkan, kode QR pairing terenkripsi ujung-ke-ujung untuk internet akan dibuat di sini.</div>`
               }
             `
             }
           </div>
           <div class="modal-foot" style="justify-content:space-between">
-            <button class="btn sm" id="btn-reset-relay-secrets" title="立即作废旧二维码与已配对手机">重置配对密钥</button>
-            <button class="btn primary" id="btn-cancel-modal">完成</button>
+            <button class="btn sm" id="btn-reset-relay-secrets" title="Segera batalkan kode QR lama dan ponsel yang sudah ter-pairing">Atur Ulang Kunci Pairing</button>
+            <button class="btn primary" id="btn-cancel-modal">Selesai</button>
           </div>
         </div>
       </div>
@@ -2134,9 +2140,9 @@ function renderModal(): string {
     const hasFinished = items.some((d) => d.status !== "downloading");
     const rowsHtml =
       items.length === 0
-        ? `<div class="hint-text" style="padding:20px 0;text-align:center">当前没有下载记录</div>`
+        ? `<div class="hint-text" style="padding:20px 0;text-align:center">Belum ada riwayat unduhan</div>`
         : items
-            .map((d) => {
+           .map((d) => {
               const isDl = d.status === "downloading";
               const isDone = d.status === "done";
               const isErr = d.status === "error";
@@ -2145,12 +2151,12 @@ function renderModal(): string {
               const meta = isDl
                 ? hasTot
                   ? `${formatDownloadSize(d.receivedBytes)} / ${formatDownloadSize(d.totalBytes)} (${pct}%)`
-                  : `${formatDownloadSize(d.receivedBytes)} · 下载中…`
+                  : `${formatDownloadSize(d.receivedBytes)} · Mengunduh…`
                 : isDone
-                  ? `已保存 · ${formatDownloadSize(d.totalBytes || d.receivedBytes)}`
+                  ? `Tersimpan · ${formatDownloadSize(d.totalBytes || d.receivedBytes)}`
                   : isErr
-                    ? `下载失败：${d.error || "未知错误"}`
-                    : "已取消";
+                    ? `Unduhan gagal: ${d.error || "error tidak diketahui"}`
+                    : "Dibatalkan";
               return `
                 <div class="dl-modal-item" data-dl-item-id="${esc(d.id)}">
                   <div class="dl-modal-item-top">
@@ -2161,7 +2167,7 @@ function renderModal(): string {
                     <div class="dl-modal-item-ops">
                       ${
                         isDl
-                          ? `<button class="btn xs" data-cancel-download="${esc(d.id)}">取消</button>`
+                          ? `<button class="btn xs" data-cancel-download="${esc(d.id)}">Batal</button>`
                           : isDone
                             ? `<button class="btn xs primary" data-reveal-download="${esc(d.path)}">${revealInFolderLabel()}</button>`
                             : ""
@@ -2176,22 +2182,22 @@ function renderModal(): string {
                 </div>
               `;
             })
-            .join("");
+           .join("");
 
     return `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="${modalBoxCls}">
           <div class="modal-head">
-            <span>下载管理 · 保存至「下载」文件夹</span>
+            <span>Manajemen Unduhan · disimpan ke folder “Unduhan”</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="dl-modal-list">${rowsHtml}</div>
           </div>
           <div class="modal-foot">
-            ${hasFinished ? `<button class="btn" id="btn-clear-downloads">清空已完成</button>` : ""}
-            <button class="btn" id="btn-open-downloads-dir">打开下载文件夹</button>
-            <button class="btn primary" id="btn-cancel-modal">关闭</button>
+            ${hasFinished ? `<button class="btn" id="btn-clear-downloads">Bersihkan yang Selesai</button>` : ""}
+            <button class="btn" id="btn-open-downloads-dir">Buka Folder Unduhan</button>
+            <button class="btn primary" id="btn-cancel-modal">Tutup</button>
           </div>
         </div>
       </div>
@@ -2206,31 +2212,31 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="${modalBoxCls}">
           <div class="modal-head">
-            <span>软件更新 · Muse Hub</span>
+            <span>Pembaruan Perangkat Lunak · Muse Hub</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="field-row" style="flex-wrap:wrap">
-              <span class="badge muted">当前 v${esc(snapshot.appVersion)}</span>
+              <span class="badge muted">Saat ini v${esc(snapshot.appVersion)}</span>
               ${
                 upd?.latestVersion
-                  ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">最新 v${esc(upd.latestVersion)}</span>`
+                  ? `${ICO.arrowRight}<span class="badge ${upd.hasUpdate ? "" : "ok"}">Terbaru v${esc(upd.latestVersion)}</span>`
                   : ""
               }
-              ${upd?.assetSize ? `<span class="hint-text">安装包约 ${esc(formatBytes(upd.assetSize))}</span>` : ""}
+              ${upd?.assetSize ? `<span class="hint-text">Paket instalasi sekitar ${esc(formatBytes(upd.assetSize))}</span>` : ""}
             </div>
             ${upd?.releaseTitle ? `<div style="font-weight:700;font-size:14px">${esc(upd.releaseTitle)}</div>` : ""}
             ${
               upd?.status === "downloading" || upd?.status === "installing"
                 ? `<div class="update-banner">
-                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd.message || "正在自动更新…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
+                    <div class="quota-row"><strong data-upd-progress-msg="1">${esc(upd.message || "Memperbarui otomatis…")}</strong><span data-upd-progress-pct="1">${pct}%</span></div>
                     <div class="quota-bar"><div class="quota-fill" data-upd-progress-bar="1" style="width:${pct}%"></div></div>
                   </div>`
                 : upd?.status === "error"
                   ? `<div class="update-error-banner">
-                      <strong>⚠️ 自动更新失败（未重启）</strong>
-                      <div>${esc(upd.message || "网络连接中断，下载未完成")}</div>
-                      <div class="err-tip">点击下方「重试自动更新」将自动启用兼容通道重试；若网络仍受限，可点「前往 GitHub」手动下载安装包覆盖安装。</div>
+                      <strong>⚠️ Pembaruan otomatis gagal (belum restart)</strong>
+                      <div>${esc(upd.message || "Koneksi jaringan terputus, unduhan belum selesai")}</div>
+                      <div class="err-tip">Mengklik “Coba Lagi Pembaruan Otomatis” di bawah akan mencoba lagi melalui kanal kompatibilitas; bila jaringan masih terbatas, klik “Ke GitHub” untuk mengunduh paket instalasi secara manual dan memasangnya menimpa yang lama.</div>
                     </div>`
                   : `<div class="hint-text">${esc(upd?.message || "")}</div>`
             }
@@ -2243,15 +2249,15 @@ function renderModal(): string {
           <div class="modal-foot">
             ${
               upd?.releaseUrl
-                ? `<button class="btn" id="btn-open-release-url">前往 GitHub</button>`
+                ? `<button class="btn" id="btn-open-release-url">Ke GitHub</button>`
                 : ""
             }
             ${
               upd?.hasUpdate && upd.downloadUrl
-                ? `<button class="btn" id="btn-dismiss-update-later" ${isBusy ? "disabled" : ""}>稍后再说</button>
-                   <button class="btn primary" id="btn-install-update-now" ${isBusy ? "disabled" : ""}>${ICO.download} ${isBusy ? "正在更新…" : upd.status === "error" ? "重试自动更新" : "立即自动更新并重启"}</button>`
-                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} 重新检查</button>
-                   <button class="btn primary" id="btn-cancel-modal">知道了</button>`
+                ? `<button class="btn" id="btn-dismiss-update-later" ${isBusy ? "disabled" : ""}>Nanti Saja</button>
+                   <button class="btn primary" id="btn-install-update-now" ${isBusy ? "disabled" : ""}>${ICO.download} ${isBusy ? "Sedang memperbarui…" : upd.status === "error" ? "Coba Lagi Pembaruan Otomatis" : "Perbarui Otomatis & Restart Sekarang"}</button>`
+                : `<button class="btn" id="btn-modal-recheck" ${isBusy ? "disabled" : ""}>${ICO.refresh} Periksa Ulang</button>
+                   <button class="btn primary" id="btn-cancel-modal">Mengerti</button>`
             }
           </div>
         </div>
@@ -2264,48 +2270,48 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>${modal.editingId ? "账号设置与 Cookie 导入" : "新增 Muse 账号"}</span>
+            <span>${modal.editingId ? "Pengaturan Akun & Impor Cookie" : "Tambah Akun Muse"}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="field">
-              <label>账号名称 / 备注名（留空则自动识别邮箱）</label>
-              <input id="m-acc-alias" class="input" placeholder="例如 Muse 主号 / work@gmail.com" value="${esc(modal.alias)}" />
+              <label>Nama akun / nama catatan (kosongkan untuk mengenali email otomatis)</label>
+              <input id="m-acc-alias" class="input" placeholder="Mis. Muse utama / work@gmail.com" value="${esc(modal.alias)}" />
             </div>
             ${modal.editingId ? `
             <div class="field">
-              <label>登录关联邮箱（修改后自动锁定，不会被 Muse 内绑定的收发信邮箱覆盖）</label>
-              <input id="m-acc-email" class="input" placeholder="留空则重新从 Meta 账户中心自动识别" value="${esc(modal.email)}" />
+              <label>Email terkait login (terkunci otomatis setelah diubah, tidak akan ditimpa email kirim/terima yang terikat di Muse)</label>
+              <input id="m-acc-email" class="input" placeholder="Kosongkan untuk mengenali ulang otomatis dari Pusat Akun Meta" value="${esc(modal.email)}" />
             </div>` : ""}
             <div class="field">
-              <label>备注说明（选填）</label>
-              <input id="m-acc-note" class="input" placeholder="如：Plus 订阅 / 备用号" value="${esc(modal.note)}" />
+              <label>Catatan (opsional)</label>
+              <input id="m-acc-note" class="input" placeholder="Mis.: langganan Plus / akun cadangan" value="${esc(modal.note)}" />
             </div>
             <div class="field">
-              <label>分组标签（选填，多个标签用逗号分隔）</label>
-              <input id="m-acc-tags" class="input" placeholder="例如：主力, 调研, 免费备用" value="${esc(modal.tags)}" />
+              <label>Tag grup (opsional, pisahkan beberapa tag dengan koma)</label>
+              <input id="m-acc-tags" class="input" placeholder="Mis.: utama, riset, cadangan gratis" value="${esc(modal.tags)}" />
             </div>
             <div class="field">
-              <label>独立代理（选填，支持 HTTP / SOCKS5，如 http://127.0.0.1:7890）</label>
+              <label>Proxy khusus (opsional, mendukung HTTP / SOCKS5, mis. http://127.0.0.1:7890)</label>
               <div class="field-row">
-                <input id="m-acc-proxy" class="input" placeholder="留空则跟随系统代理" value="${esc(modal.proxyUrl)}" />
-                <button class="btn sm" id="btn-test-proxy">测试连接</button>
+                <input id="m-acc-proxy" class="input" placeholder="Kosongkan untuk mengikuti proxy sistem" value="${esc(modal.proxyUrl)}" />
+                <button class="btn sm" id="btn-test-proxy">Tes Koneksi</button>
               </div>
               ${modal.proxyTestMsg ? `<div class="hint-text">${esc(modal.proxyTestMsg)}</div>` : ""}
             </div>
             <div class="field">
-              <label>自定义时区（选填，如 America/Los_Angeles、Asia/Shanghai）</label>
-              <input id="m-acc-tz" class="input" placeholder="留空跟随系统时区" value="${esc(modal.timezone)}" />
+              <label>Zona waktu kustom (opsional, mis. America/Los_Angeles, Asia/Jakarta)</label>
+              <input id="m-acc-tz" class="input" placeholder="Kosongkan untuk mengikuti zona waktu sistem" value="${esc(modal.timezone)}" />
             </div>
             <div class="field">
-              <label>导入 Cookie（可选，支持 JSON 数组 / Netscape cookies.txt / HTTP Cookie 请求头）</label>
-              <textarea id="m-acc-cookie" class="textarea mono" rows="4" placeholder="粘贴 muse.ai（及可选 meta.com）Cookie，系统自动过滤其他域名…">${esc(modal.cookieText)}</textarea>
-              <div class="hint-text">提示：同时包含 .muse.ai 与 .meta.com Cookie 时，可自动识别真实邮箱。</div>
+              <label>Impor Cookie (opsional, mendukung array JSON / Netscape cookies.txt / header Cookie HTTP)</label>
+              <textarea id="m-acc-cookie" class="textarea mono" rows="4" placeholder="Tempel Cookie muse.ai (dan opsional meta.com); sistem menyaring domain lain secara otomatis…">${esc(modal.cookieText)}</textarea>
+              <div class="hint-text">Tips: bila Cookie.muse.ai dan.meta.com sama-sama ada, email asli dapat dikenali otomatis.</div>
             </div>
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-account">${modal.editingId ? "保存修改" : "创建并打开"}</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-account">${modal.editingId ? "Simpan Perubahan" : "Buat & Buka"}</button>
           </div>
         </div>
       </div>
@@ -2318,43 +2324,43 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>管理常用 Prompt 快捷指令</span>
+            <span>Kelola Prompt Cepat</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="prompt-manage-list">
               ${
                 prompts.length === 0
-                  ? `<div class="hint-text">暂无常用指令，可在下方新增。</div>`
+                  ? `<div class="hint-text">Belum ada prompt cepat; tambahkan di bawah.</div>`
                   : prompts
-                      .map(
+                     .map(
                         (qp) => `
                           <div class="prompt-manage-item">
                             <div style="min-width:0;flex:1">
                               <strong style="font-size:12.5px">${esc(qp.label)}</strong>
                               <div class="hint-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(qp.content)}</div>
                             </div>
-                            <button class="icon-op" data-edit-prompt="${esc(qp.id)}" title="编辑">${ICO.edit}</button>
-                            <button class="icon-op danger" data-delete-prompt="${esc(qp.id)}" title="删除">${ICO.trash}</button>
+                            <button class="icon-op" data-edit-prompt="${esc(qp.id)}" title="Edit">${ICO.edit}</button>
+                            <button class="icon-op danger" data-delete-prompt="${esc(qp.id)}" title="Hapus">${ICO.trash}</button>
                           </div>
                         `
                       )
-                      .join("")
+                     .join("")
               }
             </div>
             <div class="divider-h"></div>
             <div class="field">
-              <label>${modal.editingId ? "编辑指令名称" : "新增指令名称"}</label>
-              <input id="m-qp-label" class="input" placeholder="例如：翻译成英文 / 生成周报" value="${esc(modal.label)}" />
+              <label>${modal.editingId ? "Edit nama prompt" : "Nama prompt baru"}</label>
+              <input id="m-qp-label" class="input" placeholder="Mis.: terjemahkan ke Inggris / buat laporan mingguan" value="${esc(modal.label)}" />
             </div>
             <div class="field">
-              <label>指令内容（点击胶囊填入 Muse 输入框，Shift+点击直接发送）</label>
-              <textarea id="m-qp-content" class="textarea" rows="3" placeholder="输入完整提示词…">${esc(modal.content)}</textarea>
+              <label>Isi prompt (klik kapsul untuk mengisi kotak input Muse, Shift+klik untuk langsung mengirim)</label>
+              <textarea id="m-qp-content" class="textarea" rows="3" placeholder="Masukkan prompt lengkap…">${esc(modal.content)}</textarea>
             </div>
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">关闭</button>
-            <button class="btn primary" id="btn-submit-prompt">${modal.editingId ? "保存修改" : "添加指令"}</button>
+            <button class="btn" id="btn-cancel-modal">Tutup</button>
+            <button class="btn primary" id="btn-submit-prompt">${modal.editingId ? "Simpan Perubahan" : "Tambah Prompt"}</button>
           </div>
         </div>
       </div>
@@ -2363,12 +2369,12 @@ function renderModal(): string {
 
   if (modal.kind === "group") {
     const allCandidates: Array<{ key: MemberKey; label: string; tag: string }> = [
-      ...snapshot.accounts.map((a) => ({
+     ...snapshot.accounts.map((a) => ({
         key: { kind: "muse" as const, id: a.id },
         label: a.alias,
         tag: "Muse",
       })),
-      ...snapshot.externalAgents.map((e) => ({
+     ...snapshot.externalAgents.map((e) => ({
         key: { kind: (e.kind === "openai_api" ? "api" : "cli") as MemberKind, id: e.id },
         label: e.name,
         tag: e.kind === "openai_api" ? "API" : "CLI",
@@ -2379,22 +2385,22 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>${modal.editingId ? "编辑群聊" : "新建群聊"}</span>
+            <span>${modal.editingId ? "Edit Obrolan Grup" : "Obrolan Grup Baru"}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="field">
-              <label>群聊名称</label>
-              <input id="m-grp-name" class="input" placeholder="例如：架构评审组 / Muse 讨论群" value="${esc(modal.name)}" />
+              <label>Nama obrolan grup</label>
+              <input id="m-grp-name" class="input" placeholder="Mis.: grup review arsitektur / grup diskusi Muse" value="${esc(modal.name)}" />
             </div>
             <div class="field">
-              <label>选择群成员（可多选 Muse 账号与外部 API/CLI Agent）</label>
+              <label>Pilih anggota grup (dapat memilih beberapa akun Muse dan Agent API/CLI eksternal)</label>
               <div class="member-check-list">
                 ${
                   allCandidates.length === 0
-                    ? `<div class="hint-text">暂无可选账号或外部 Agent，请先添加。</div>`
+                    ? `<div class="hint-text">Belum ada akun atau Agent eksternal yang dapat dipilih; tambahkan dulu.</div>`
                     : allCandidates
-                        .map((c) => {
+                       .map((c) => {
                           const mid = memberId(c.key);
                           const checked = modal!.kind === "group" && modal!.members.some((m) => memberId(m) === mid);
                           return `
@@ -2405,14 +2411,14 @@ function renderModal(): string {
                             </label>
                           `;
                         })
-                        .join("")
+                       .join("")
                 }
               </div>
             </div>
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-group">保存群聊</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-group">Simpan Obrolan Grup</button>
           </div>
         </div>
       </div>
@@ -2422,49 +2428,49 @@ function renderModal(): string {
   if (modal.kind === "external_agents") {
     const existingHtml =
       snapshot.externalAgents.length === 0
-        ? `<div class="hint-text">尚未添加外部 API 或 CLI Agent。</div>`
+        ? `<div class="hint-text">Belum ada Agent API eksternal atau CLI yang ditambahkan.</div>`
         : snapshot.externalAgents
-            .map(
+           .map(
               (e) => `
             <div class="field-row" style="padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:var(--panel-subtle)">
               <span class="badge">${e.kind === "openai_api" ? "API" : "CLI"}</span>
               <strong style="flex:1">${esc(e.name)}</strong>
               <span class="hint-text">${esc(e.kind === "openai_api" ? e.model : `${e.command} ${e.args.join(" ")}`)}</span>
-              <button class="icon-op danger" data-del-ext="${esc(e.id)}" title="删除">${ICO.trash}</button>
+              <button class="icon-op danger" data-del-ext="${esc(e.id)}" title="Hapus">${ICO.trash}</button>
             </div>
           `
             )
-            .join("");
+           .join("");
 
     return `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>外部 API / 本地 CLI Agent 管理</span>
+            <span>Manajemen Agent API Eksternal / CLI Lokal</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div style="display:flex;flex-direction:column;gap:6px">${existingHtml}</div>
             <div class="divider-h"></div>
             <div class="field-row" style="flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:600">快速填充：</span>
+              <span style="font-size:12px;font-weight:600">Isi cepat:</span>
               <button class="btn xs" data-ext-preset="openai">OpenAI</button>
               <button class="btn xs" data-ext-preset="deepseek">DeepSeek</button>
-              <button class="btn xs" data-ext-preset="ollama">Ollama 本地</button>
+              <button class="btn xs" data-ext-preset="ollama">Ollama Lokal</button>
               <button class="btn xs" data-ext-preset="claude">Claude CLI</button>
               <button class="btn xs" data-ext-preset="codex">Codex CLI</button>
             </div>
             <div class="field-row">
               <div class="field" style="flex:1">
-                <label>类型</label>
+                <label>Jenis</label>
                 <select id="m-ext-kind" class="select">
-                  <option value="openai_api" ${modal.agentKind === "openai_api" ? "selected" : ""}>OpenAI 兼容 API</option>
-                  <option value="local_cli" ${modal.agentKind === "local_cli" ? "selected" : ""}>本地 CLI 工具</option>
+                  <option value="openai_api" ${modal.agentKind === "openai_api" ? "selected" : ""}>API Kompatibel OpenAI</option>
+                  <option value="local_cli" ${modal.agentKind === "local_cli" ? "selected" : ""}>Alat CLI Lokal</option>
                 </select>
               </div>
               <div class="field" style="flex:1">
-                <label>成员名称</label>
-                <input id="m-ext-name" class="input" value="${esc(modal.name)}" placeholder="如 DeepSeek / Claude-Code" />
+                <label>Nama anggota</label>
+                <input id="m-ext-name" class="input" value="${esc(modal.name)}" placeholder="Mis. DeepSeek / Claude-Code" />
               </div>
             </div>
             ${
@@ -2488,24 +2494,24 @@ function renderModal(): string {
                 : `
               <div class="field-row">
                 <div class="field" style="flex:1">
-                  <label>CLI 命令</label>
+                  <label>Perintah CLI</label>
                   <input id="m-ext-cmd" class="input" value="${esc(modal.command)}" placeholder="claude / codex" />
                 </div>
                 <div class="field" style="flex:1">
-                  <label>参数（空格分隔，可用 {prompt}）</label>
-                  <input id="m-ext-args" class="input" value="${esc(modal.args)}" placeholder="-p 或 exec {prompt}" />
+                  <label>Argumen (dipisahkan spasi, dapat memakai {prompt})</label>
+                  <input id="m-ext-args" class="input" value="${esc(modal.args)}" placeholder="-p atau exec {prompt}" />
                 </div>
               </div>
               <div class="field">
-                <label>工作目录（选填）</label>
+                <label>Folder kerja (opsional)</label>
                 <input id="m-ext-workdir" class="input" value="${esc(modal.workdir)}" placeholder="/path/to/project" />
               </div>
             `
             }
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">关闭</button>
-            <button class="btn primary" id="btn-submit-ext">${ICO.plus} 添加成员</button>
+            <button class="btn" id="btn-cancel-modal">Tutup</button>
+            <button class="btn primary" id="btn-submit-ext">${ICO.plus} Tambah Anggota</button>
           </div>
         </div>
       </div>
@@ -2519,27 +2525,27 @@ function renderModal(): string {
       gkModal.tab === "context"
         ? `
           <div class="field">
-            <label>共享背景上下文（自动同步给所有群成员）</label>
-            <textarea id="m-gk-ctx" class="textarea" rows="8" placeholder="输入项目背景、目标约束或已沉淀的讨论结论…">${esc(gkModal.sharedContext)}</textarea>
+            <label>Konteks latar bersama (disinkronkan otomatis ke semua anggota grup)</label>
+            <textarea id="m-gk-ctx" class="textarea" rows="8" placeholder="Masukkan latar proyek, batasan tujuan, atau kesimpulan diskusi yang sudah disimpan…">${esc(gkModal.sharedContext)}</textarea>
           </div>
         `
         : gkModal.tab === "skills"
           ? `
             <div class="field-row" style="flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:600">从全局 Skill 库一键引入：</span>
+              <span style="font-size:12px;font-weight:600">Impor sekali klik dari pustaka Skill global:</span>
               ${snapshot.skills
-                .map((sk) => {
+               .map((sk) => {
                   const added = gkModal.sharedSkills.some((s) => s.name === sk.name);
                   return `<button class="btn xs" data-gk-import-skill="${esc(sk.id)}" ${added ? "disabled" : ""}>${added ? "✓" : "+"} ${esc(sk.name)}</button>`;
                 })
-                .join("")}
+               .join("")}
             </div>
             <div style="display:flex;flex-direction:column;gap:8px">
               ${
                 gkModal.sharedSkills.length === 0
-                  ? `<div class="hint-text">当前群聊暂未挂载技能，点击上方按钮从 Skill 库引入。</div>`
+                  ? `<div class="hint-text">Grup ini belum memasang Skill; klik tombol di atas untuk mengimpor dari pustaka Skill.</div>`
                   : gkModal.sharedSkills
-                      .map(
+                     .map(
                         (s, idx) => `
                       <div class="panel-card" style="padding:11px">
                         <div class="panel-card-head">
@@ -2547,29 +2553,29 @@ function renderModal(): string {
                             <input type="checkbox" class="switch" data-gk-toggle-skill="${idx}" ${s.enabled ? "checked" : ""} />
                             <strong>${esc(s.name)}</strong>
                           </label>
-                          <button class="icon-op danger" data-gk-del-skill="${idx}" title="移除">${ICO.trash}</button>
+                          <button class="icon-op danger" data-gk-del-skill="${idx}" title="Hapus">${ICO.trash}</button>
                         </div>
                         <div class="hint-text">${esc(s.content.slice(0, 140))}</div>
                       </div>
                     `
                       )
-                      .join("")
+                     .join("")
               }
             </div>
           `
           : `
             <div style="display:flex;flex-direction:column;gap:8px">
               ${(g?.members || [])
-                .map((m) => {
+               .map((m) => {
                   const mid = memberId(m);
                   return `
                     <div class="field">
                       <label>${esc(resolveMemberName(m))}</label>
-                      <input class="input" data-gk-role="${esc(mid)}" placeholder="例如：资深架构师 / 安全审计官 / 产品经理" value="${esc(gkModal.memberRoles[mid] || "")}" />
+                      <input class="input" data-gk-role="${esc(mid)}" placeholder="Mis.: arsitek senior / auditor keamanan / manajer produk" value="${esc(gkModal.memberRoles[mid] || "")}" />
                     </div>
                   `;
                 })
-                .join("")}
+               .join("")}
             </div>
           `;
 
@@ -2577,20 +2583,20 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>群聊知识库、技能与角色</span>
+            <span>Basis Pengetahuan, Skill & Peran Grup</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="tabs-row">
-              <button class="btn sm ${gkModal.tab === "context" ? "primary" : ""}" data-gk-tab="context">共享上下文</button>
-              <button class="btn sm ${gkModal.tab === "skills" ? "primary" : ""}" data-gk-tab="skills">群聊技能 (${gkModal.sharedSkills.filter((s) => s.enabled).length})</button>
-              <button class="btn sm ${gkModal.tab === "roles" ? "primary" : ""}" data-gk-tab="roles">成员角色</button>
+              <button class="btn sm ${gkModal.tab === "context" ? "primary" : ""}" data-gk-tab="context">Konteks Bersama</button>
+              <button class="btn sm ${gkModal.tab === "skills" ? "primary" : ""}" data-gk-tab="skills">Skill Grup (${gkModal.sharedSkills.filter((s) => s.enabled).length})</button>
+              <button class="btn sm ${gkModal.tab === "roles" ? "primary" : ""}" data-gk-tab="roles">Peran Anggota</button>
             </div>
             ${tabContent}
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-gk">保存配置</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-gk">Simpan Konfigurasi</button>
           </div>
         </div>
       </div>
@@ -2602,46 +2608,46 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>${modal.editingId ? "编辑 Skill" : "新建自定义 Skill"}</span>
+            <span>${modal.editingId ? "Edit Skill" : "Skill Kustom Baru"}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="field-row">
               <div class="field" style="flex:1">
-                <label>技能名称</label>
-                <input id="m-sk-name" class="input" placeholder="如：代码安全审查" value="${esc(modal.name)}" />
+                <label>Nama Skill</label>
+                <input id="m-sk-name" class="input" placeholder="Mis.: review keamanan kode" value="${esc(modal.name)}" />
               </div>
               <div class="field" style="flex:1">
-                <label>Slash 触发词 (/slug)</label>
-                <input id="m-sk-slug" class="input" placeholder="如：sec-review" value="${esc(modal.slug)}" />
+                <label>Kata pemicu Slash (/slug)</label>
+                <input id="m-sk-slug" class="input" placeholder="Mis.: sec-review" value="${esc(modal.slug)}" />
               </div>
             </div>
             <div class="field-row">
               <div class="field" style="flex:1">
-                <label>分类</label>
-                <input id="m-sk-cat" class="input" placeholder="工程 / 调研 / 写作" value="${esc(modal.category)}" />
+                <label>Kategori</label>
+                <input id="m-sk-cat" class="input" placeholder="Teknik / Riset / Menulis" value="${esc(modal.category)}" />
               </div>
               <div class="field" style="flex:1">
-                <label>生效范围</label>
+                <label>Cakupan berlaku</label>
                 <select id="m-sk-scope" class="select">
-                  <option value="global" ${modal.scope === "global" ? "selected" : ""}>全局（Muse 对话 + 群聊）</option>
-                  <option value="muse_chat" ${modal.scope === "muse_chat" ? "selected" : ""}>仅 Muse 对话</option>
-                  <option value="group_chat" ${modal.scope === "group_chat" ? "selected" : ""}>仅群聊</option>
+                  <option value="global" ${modal.scope === "global" ? "selected" : ""}>Global (obrolan Muse + obrolan grup)</option>
+                  <option value="muse_chat" ${modal.scope === "muse_chat" ? "selected" : ""}>Hanya obrolan Muse</option>
+                  <option value="group_chat" ${modal.scope === "group_chat" ? "selected" : ""}>Hanya obrolan grup</option>
                 </select>
               </div>
             </div>
             <div class="field">
-              <label>简短描述</label>
-              <input id="m-sk-desc" class="input" value="${esc(modal.description)}" placeholder="一句话说明这个技能做什么" />
+              <label>Deskripsi singkat</label>
+              <input id="m-sk-desc" class="input" value="${esc(modal.description)}" placeholder="Jelaskan dalam satu kalimat apa yang dilakukan Skill ini" />
             </div>
             <div class="field">
-              <label>技能指令正文（支持 {{input}} 占位符）</label>
-              <textarea id="m-sk-content" class="textarea" rows="6" placeholder="输入详细的提示词或工作流指令…">${esc(modal.content)}</textarea>
+              <label>Isi instruksi Skill (mendukung placeholder {{input}})</label>
+              <textarea id="m-sk-content" class="textarea" rows="6" placeholder="Masukkan prompt terperinci atau instruksi alur kerja…">${esc(modal.content)}</textarea>
             </div>
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-skill">保存 Skill</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-skill">Simpan Skill</button>
           </div>
         </div>
       </div>
@@ -2653,19 +2659,19 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>安装自定义 Muse 插件（JSON 清单）</span>
+            <span>Pasang Plugin Muse Kustom (manifes JSON)</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
             <div class="field-row">
-              <span class="hint-text" style="flex:1">支持声明 <code>customCss</code>、<code>slashCommands</code>、<code>webhooks</code> 与 <code>bundledSkills</code>。</span>
-              <button class="btn xs" id="btn-fill-sample-plugin">填入示例插件</button>
+              <span class="hint-text" style="flex:1">Mendukung deklarasi <code>customCss</code>, <code>slashCommands</code>, <code>webhooks</code>, dan <code>bundledSkills</code>.</span>
+              <button class="btn xs" id="btn-fill-sample-plugin">Isi Plugin Contoh</button>
             </div>
-            <textarea id="m-pl-json" class="textarea mono" rows="13" placeholder="粘贴插件清单 JSON…">${esc(modal.rawJson)}</textarea>
+            <textarea id="m-pl-json" class="textarea mono" rows="13" placeholder="Tempel JSON manifes plugin…">${esc(modal.rawJson)}</textarea>
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-plugin">验证并安装</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-plugin">Verifikasi & Pasang</button>
           </div>
         </div>
       </div>
@@ -2679,7 +2685,7 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>配置插件：${esc(pl?.name || pcModal.pluginId)}</span>
+            <span>Konfigurasi plugin: ${esc(pl?.name || pcModal.pluginId)}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
@@ -2687,32 +2693,32 @@ function renderModal(): string {
               pcModal.pluginId === "builtin-auto-approve"
                 ? `
               <div class="field">
-                <label>点击冷却时间（毫秒）</label>
+                <label>Waktu cooldown klik (milidetik)</label>
                 <input id="m-pc-cooldown" class="input" type="number" value="${pcModal.cooldownMs}" />
               </div>
               <div class="field">
-                <label>额外拦截高危关键词（逗号分隔，命中则绝不自动点击）</label>
-                <input id="m-pc-danger" class="input" value="${esc(pcModal.extraDanger)}" placeholder="例如：drop table, 生产环境, 格式化" />
+                <label>Kata kunci berisiko tinggi tambahan yang diblokir (dipisahkan koma; bila cocok, tidak akan pernah diklik otomatis)</label>
+                <input id="m-pc-danger" class="input" value="${esc(pcModal.extraDanger)}" placeholder="Mis.: drop table, lingkungan produksi, format" />
               </div>
             `
                 : pcModal.pluginId === "builtin-quota-keepalive"
                   ? `
               <div class="field">
-                <label>后台巡检间隔（分钟，0 为仅手动）</label>
+                <label>Interval pemeriksaan latar (menit, 0 berarti manual saja)</label>
                 <input id="m-pc-interval" class="input" type="number" min="0" max="120" value="${pcModal.intervalMins}" />
               </div>
             `
                   : `
               <div class="field">
-                <label>注入到 Muse 页面的自定义 CSS</label>
+                <label>CSS kustom yang disisipkan ke halaman Muse</label>
                 <textarea id="m-pc-css" class="textarea mono" rows="8">${esc(pcModal.customCss)}</textarea>
               </div>
             `
             }
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">取消</button>
-            <button class="btn primary" id="btn-submit-plugin-cfg">保存配置</button>
+            <button class="btn" id="btn-cancel-modal">Batal</button>
+            <button class="btn primary" id="btn-submit-plugin-cfg">Simpan Konfigurasi</button>
           </div>
         </div>
       </div>
@@ -2721,7 +2727,7 @@ function renderModal(): string {
 
   if (modal.kind === "tasks") {
     const rows = modal.items
-      .map(
+     .map(
         (it) => `
           <div class="panel-card" style="padding:10px 12px">
             <div class="panel-card-head" style="margin-bottom:0">
@@ -2737,7 +2743,7 @@ function renderModal(): string {
           </div>
         `
       )
-      .join("");
+     .join("");
     return `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box" style="max-width:560px">
@@ -2748,13 +2754,13 @@ function renderModal(): string {
           <div class="modal-body" style="max-height:420px;overflow-y:auto">
             ${
               modal.loading
-                ? `<div class="hint-text" style="padding:20px 0;text-align:center">${bi("正在扫描已预热账号的定时任务…", "Scanning warm accounts for scheduled tasks…")}</div>`
+                ? `<div class="hint-text" style="padding:20px 0;text-align:center">${bi("Memindai tugas terjadwal di akun yang sudah disiapkan…", "Scanning warm accounts for scheduled tasks…")}</div>`
                 : rows || `<div class="hint-text" style="padding:20px 0;text-align:center">${t("tasksEmpty", languagePref)}</div>`
             }
           </div>
           <div class="modal-foot">
             <button class="btn" id="btn-tasks-rescan" ${modal.loading ? "disabled" : ""}>${ICO.refresh} ${t("tasksRefresh", languagePref)}</button>
-            <button class="btn primary" id="btn-cancel-modal">${bi("关闭", "Close")}</button>
+            <button class="btn primary" id="btn-cancel-modal">${bi("Tutup", "Close")}</button>
           </div>
         </div>
       </div>
@@ -2767,17 +2773,17 @@ function renderModal(): string {
       (a) => !q || a.alias.toLowerCase().includes(q) || (a.email || "").toLowerCase().includes(q)
     );
     const actions: Array<{ id: string; label: string; hint: string }> = [
-      { id: "mini", label: t("cmdMiniToggle", languagePref), hint: "⌘M" },
+      { id: "mini", label: t("cmdMiniToggle", languagePref), hint: `${modKeyLabel()}M` },
       { id: "tasks", label: t("cmdTasksOpen", languagePref), hint: "" },
       { id: "best", label: t("cmdBestQuota", languagePref), hint: "" },
       { id: "handoff", label: t("cmdHandoff", languagePref), hint: "" },
       { id: "relay", label: t("cmdRelay", languagePref), hint: "" },
-      { id: "zoom_in", label: t("cmdZoomIn", languagePref), hint: "⌘+" },
-      { id: "zoom_out", label: t("cmdZoomOut", languagePref), hint: "⌘-" },
-      { id: "zoom_reset", label: t("cmdZoomReset", languagePref), hint: "⌘0" },
+      { id: "zoom_in", label: t("cmdZoomIn", languagePref), hint: `${modKeyLabel()}+` },
+      { id: "zoom_out", label: t("cmdZoomOut", languagePref), hint: `${modKeyLabel()}-` },
+      { id: "zoom_reset", label: t("cmdZoomReset", languagePref), hint: `${modKeyLabel()}0` },
       { id: "theme", label: t("cmdTheme", languagePref), hint: "" },
       { id: "lang", label: t("cmdLang", languagePref), hint: "" },
-      ...(privacyPin ? [{ id: "lock", label: t("cmdLock", languagePref), hint: "" }] : []),
+     ...(privacyPin ? [{ id: "lock", label: t("cmdLock", languagePref), hint: "" }] : []),
     ].filter((a) => !q || a.label.toLowerCase().includes(q) || a.id.includes(q));
     const promptHits = (snapshot.quickPrompts || []).filter(
       (p) => !q || p.label.toLowerCase().includes(q) || p.content.toLowerCase().includes(q)
@@ -2801,7 +2807,7 @@ function renderModal(): string {
                   accHits.length > 0
                     ? `<div class="cmd-section-label">${t("cmdSectionAccounts", languagePref)}</div>` +
                       accHits
-                        .map(
+                       .map(
                           (a, i) => `
                         <button class="cmd-item ${i === 0 ? "active" : ""}" data-cmd-acc="${esc(a.id)}">
                           <span>${esc(a.alias)}</span>
@@ -2809,14 +2815,14 @@ function renderModal(): string {
                         </button>
                       `
                         )
-                        .join("")
+                       .join("")
                     : ""
                 }
                 ${
                   actions.length > 0
                     ? `<div class="cmd-section-label">${t("cmdSectionActions", languagePref)}</div>` +
                       actions
-                        .map(
+                       .map(
                           (act) => `
                         <button class="cmd-item" data-cmd-action="${esc(act.id)}">
                           <span>${esc(act.label)}</span>
@@ -2824,14 +2830,14 @@ function renderModal(): string {
                         </button>
                       `
                         )
-                        .join("")
+                       .join("")
                     : ""
                 }
                 ${
                   promptHits.length > 0
                     ? `<div class="cmd-section-label">${t("cmdSectionPrompts", languagePref)}</div>` +
                       promptHits
-                        .map(
+                       .map(
                           (p) => `
                         <button class="cmd-item" data-cmd-prompt="${esc(p.id)}">
                           <span>${esc(p.label)}</span>
@@ -2839,7 +2845,7 @@ function renderModal(): string {
                         </button>
                       `
                         )
-                        .join("")
+                       .join("")
                     : ""
                 }
               `
@@ -2861,18 +2867,18 @@ function renderModal(): string {
           </div>
           <div class="modal-body">
             <div class="field">
-              <label>${bi("输入 4–8 位数字 PIN 码", "Enter 4–8 digit PIN")}</label>
+              <label>${bi("Masukkan PIN angka 4–8 digit", "Enter 4–8 digit PIN")}</label>
               <input id="m-pin-1" class="input" type="password" inputmode="numeric" maxlength="8" value="${esc(modal.pin1)}" placeholder="••••" />
             </div>
             <div class="field">
-              <label>${bi("再次确认 PIN 码", "Confirm PIN")}</label>
+              <label>${bi("Konfirmasi PIN lagi", "Confirm PIN")}</label>
               <input id="m-pin-2" class="input" type="password" inputmode="numeric" maxlength="8" value="${esc(modal.pin2)}" placeholder="••••" />
             </div>
             ${modal.error ? `<div class="notice-bar error" style="margin:0">${esc(modal.error)}</div>` : ""}
           </div>
           <div class="modal-foot">
-            <button class="btn" id="btn-cancel-modal">${bi("取消", "Cancel")}</button>
-            <button class="btn primary" id="btn-submit-pin">${bi("保存 PIN", "Save PIN")}</button>
+            <button class="btn" id="btn-cancel-modal">${bi("Batal", "Cancel")}</button>
+            <button class="btn primary" id="btn-submit-pin">${bi("Simpan PIN", "Save PIN")}</button>
           </div>
         </div>
       </div>
@@ -2993,7 +2999,7 @@ function openNewSkillModal(): Promise<void> {
     name: "",
     slug: "",
     description: "",
-    category: "自定义",
+    category: "Kustom",
     scope: "global",
     content: "",
   });
@@ -3106,7 +3112,7 @@ function bindEvents(): void {
     cmdInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        document.querySelector<HTMLElement>(".cmd-list .cmd-item")?.click();
+        document.querySelector<HTMLElement>(".cmd-list.cmd-item")?.click();
       }
     });
   }
@@ -3127,7 +3133,7 @@ function bindEvents(): void {
         await openModal(null);
         await api.setSection("accounts");
         await api.injectTextToActiveMuse(qp.content, false);
-        showToast(bi(`已填入「${qp.label}」`, `Inserted '${qp.label}'`));
+        showToast(bi(`Sudah diisi: “${qp.label}”`, `Inserted '${qp.label}'`));
       })();
     };
   });
@@ -3143,18 +3149,19 @@ function bindEvents(): void {
         else if (act === "relay") document.getElementById("btn-open-relay-modal")?.click();
         else if (act === "zoom_in") {
           const r = await api.setActiveMuseZoom(0.1);
-          showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`);
+          showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`);
         } else if (act === "zoom_out") {
           const r = await api.setActiveMuseZoom(-0.1);
-          showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`);
+          showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`);
         } else if (act === "zoom_reset") {
           const r = await api.setActiveMuseZoom(0);
-          showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`);
+          showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`);
         } else if (act === "theme") {
           const isDark = document.documentElement.dataset.theme === "dark";
           await runAction(() => api.updateSettings({ theme: isDark ? "light" : "dark" }));
         } else if (act === "lang") {
-          languagePref = resolveLang(languagePref) === "zh-CN" ? "en-US" : "zh-CN";
+          const curLang = resolveLang(languagePref);
+          languagePref = curLang === "id-ID" ? "en-US" : curLang === "en-US" ? "zh-CN" : "id-ID";
           saveLanguagePref(languagePref);
           render();
         } else if (act === "lock") {
@@ -3170,7 +3177,7 @@ function bindEvents(): void {
   document.getElementById("btn-clear-pin")?.addEventListener("click", () => {
     privacyPin = "";
     try { localStorage.removeItem("muse_privacy_pin_v1"); } catch {}
-    showToast(bi("已关闭应用隐私锁", "Privacy PIN lock disabled"));
+    showToast(bi("Kunci PIN privasi aplikasi dinonaktifkan", "Privacy PIN lock disabled"));
     render();
   });
   document.getElementById("btn-submit-pin")?.addEventListener("click", () => {
@@ -3179,20 +3186,20 @@ function bindEvents(): void {
     const p2 = ((document.getElementById("m-pin-2") as HTMLInputElement | null)?.value || "").trim();
     if (!/^\d{4,8}$/.test(p1)) {
       modal.pin1 = p1; modal.pin2 = p2;
-      modal.error = bi("请输入 4–8 位纯数字 PIN 码", "Enter a 4–8 digit numeric PIN");
+      modal.error = bi("Masukkan PIN angka 4–8 digit", "Enter a 4–8 digit numeric PIN");
       render();
       return;
     }
     if (p1 !== p2) {
       modal.pin1 = p1; modal.pin2 = p2;
-      modal.error = bi("两次输入的 PIN 码不一致", "PIN codes do not match");
+      modal.error = bi("Kedua PIN yang dimasukkan tidak sama", "PIN codes do not match");
       render();
       return;
     }
     privacyPin = p1;
     try { localStorage.setItem("muse_privacy_pin_v1", p1); } catch {}
     void openModal(null);
-    showToast(bi("隐私 PIN 码已保存", "Privacy PIN saved"));
+    showToast(bi("PIN privasi tersimpan", "Privacy PIN saved"));
   });
 
   document.getElementById("set-dynamic-accent")?.addEventListener("change", (e) => {
@@ -3370,14 +3377,14 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-clear-account]").forEach((el) => {
     el.onclick = () => {
-      if (!confirm("确定清理该账号隔离容器内的所有登录态并重新登录？")) return;
+      if (!confirm("Bersihkan semua status login di kontainer terisolasi akun ini dan login ulang?")) return;
       void runAction(() => api.clearAccountSession(el.dataset.clearAccount!));
     };
   });
 
   document.querySelectorAll<HTMLElement>("[data-delete-account]").forEach((el) => {
     el.onclick = () => {
-      if (!confirm("确定删除该账号及其隔离容器数据？")) return;
+      if (!confirm("Hapus akun ini beserta data kontainer terisolasinya?")) return;
       void runAction(() => api.deleteAccount(el.dataset.deleteAccount!));
     };
   });
@@ -3410,8 +3417,8 @@ function bindEvents(): void {
       const autoSend = (e as MouseEvent).shiftKey;
       void runAction(async () => {
         const res = await api.injectTextToActiveMuse(qp.content, autoSend);
-        if (!res.ok) throw new Error(res.error || "注入失败");
-      }, autoSend ? `已发送「${qp.label}」` : `已填入「${qp.label}」到 Muse 输入框`);
+        if (!res.ok) throw new Error(res.error || "Gagal menyisipkan");
+      }, autoSend ? `Sudah dikirim: “${qp.label}”` : `Sudah diisi: “${qp.label}” ke kotak input Muse`);
     };
   });
   document.getElementById("btn-manage-prompts")?.addEventListener("click", () => {
@@ -3433,8 +3440,8 @@ function bindEvents(): void {
     if (!sk) return;
     void runAction(async () => {
       const res = await api.injectTextToActiveMuse(sk.content, false);
-      if (!res.ok) throw new Error(res.error || "注入失败");
-    }, `已将技能「${sk.name}」填入 Muse 输入框`);
+      if (!res.ok) throw new Error(res.error || "Gagal menyisipkan");
+    }, `Sudah mengisi Skill “${sk.name}” ke kotak input Muse`);
   });
 
   document.getElementById("btn-empty-group")?.addEventListener("click", () => void openCreateGroupModal());
@@ -3477,7 +3484,7 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-delete-group]").forEach((el) => {
     el.onclick = () => {
-      if (!confirm("确定删除该群聊？")) return;
+      if (!confirm("Hapus obrolan grup ini?")) return;
       void runAction(() => api.deleteGroupChat(el.dataset.deleteGroup!));
     };
   });
@@ -3492,7 +3499,7 @@ function bindEvents(): void {
       groupId: g.id,
       tab: "context",
       sharedContext: g.sharedContext,
-      sharedSkills: g.sharedSkills.map((s) => ({ ...s })),
+      sharedSkills: g.sharedSkills.map((s) => ({...s })),
       memberRoles: roles,
     });
   });
@@ -3505,7 +3512,7 @@ function bindEvents(): void {
   document.getElementById("btn-group-new-topic")?.addEventListener("click", () => {
     const g = getActiveGroup();
     if (!g) return;
-    const keep = confirm("开启新话题：点击「确定」保留共享上下文，点击「取消」同时清空共享上下文。");
+    const keep = confirm("Mulai topik baru: klik “OK” untuk mempertahankan konteks bersama, klik “Batal” untuk sekaligus mengosongkan konteks bersama.");
     void runAction(() => api.startGroupNewTopic(g.id, keep));
   });
 
@@ -3640,8 +3647,8 @@ function bindEvents(): void {
     void runAction(async () => {
       await api.selectAccount(srcId);
       const res = await api.injectTextToActiveMuse(prompt, true);
-      if (!res.ok) throw new Error(res.error || bi("发送盘点指令失败，请先打开该账号", "Failed to send audit prompt"));
-    }, bi("已发送能力盘点指令，等 Muse 回复后回到「跨号能力同步」点击「读取回复并入库」", "Audit prompt sent. Click 'Import Latest Reply' once Muse finishes."));
+      if (!res.ok) throw new Error(res.error || bi("Gagal mengirim prompt audit; buka akun itu dulu", "Failed to send audit prompt"));
+    }, bi("Prompt audit kemampuan sudah dikirim; setelah Muse membalas, kembali ke “Sinkronisasi Antar-Akun” dan klik “Impor Balasan Terakhir”", "Audit prompt sent. Click 'Import Latest Reply' once Muse finishes."));
   });
   document.getElementById("btn-cap-read-reply")?.addEventListener("click", () => {
     const srcId =
@@ -3656,14 +3663,14 @@ function bindEvents(): void {
       }
       const res = await api.readActiveMuseLatestReply();
       if (!res.ok || !res.text) {
-        throw new Error(bi("未读取到回复内容，可展开「手动粘贴 JSON」导入", "Could not read latest reply. You can paste JSON manually."));
+        throw new Error(bi("Isi balasan tidak terbaca; buka “Tempel JSON Manual” untuk mengimpor", "Could not read latest reply. You can paste JSON manually."));
       }
       const items = parseCapabilitiesReply(res.text, srcId, srcAcc?.alias || "Muse");
       if (items.length === 0) {
-        throw new Error(bi("回复中未解析到有效 JSON 能力列表，请确认 Muse 已回复完毕", "No valid Skill/MCP JSON array found in latest reply."));
+        throw new Error(bi("Daftar kemampuan JSON yang valid tidak ter-parse dari balasan; pastikan Muse sudah selesai membalas", "No valid Skill/MCP JSON array found in latest reply."));
       }
       const n = mergeSharedCapabilities(items);
-      showToast(bi(`已从「${srcAcc?.alias || "Muse"}」收录 ${n} 项能力`, `Imported ${n} capabilities from ${srcAcc?.alias || "Muse"}`));
+      showToast(bi(`Sudah mengimpor dari “${srcAcc?.alias || "Muse"}”: ${n} kemampuan`, `Imported ${n} capabilities from ${srcAcc?.alias || "Muse"}`));
       render();
     });
   });
@@ -3676,13 +3683,13 @@ function bindEvents(): void {
     const srcAcc = snapshot?.accounts.find((a) => a.id === srcId);
     const items = parseCapabilitiesReply(capPasteText, srcId, srcAcc?.alias || "Muse");
     if (items.length === 0) {
-      showToast(bi("未解析到有效 JSON 数组，请检查格式", "No valid JSON array found"), true);
+      showToast(bi("Array JSON yang valid tidak ter-parse; periksa formatnya", "No valid JSON array found"), true);
       return;
     }
     const n = mergeSharedCapabilities(items);
     capPasteText = "";
     capPasteOpen = false;
-    showToast(bi(`已收录 ${n} 项共享能力`, `Imported ${n} shared capabilities`));
+    showToast(bi(`Sudah mengimpor ${n} kemampuan bersama`, `Imported ${n} shared capabilities`));
     render();
   });
   document.getElementById("btn-cap-batch-sync")?.addEventListener("click", () => {
@@ -3696,12 +3703,12 @@ function bindEvents(): void {
     void runAction(async () => {
       await api.selectAccount(targetId);
       const res = await api.injectTextToActiveMuse(prompt, false);
-      if (!res.ok) throw new Error(res.error || bi("填入同步指令失败", "Failed to fill sync prompt"));
+      if (!res.ok) throw new Error(res.error || bi("Gagal mengisi prompt sinkronisasi", "Failed to fill sync prompt"));
       for (const item of unsynced) {
         if (!item.syncedAccountIds.includes(targetId)) item.syncedAccountIds.push(targetId);
       }
       saveSharedCapabilities();
-    }, bi(`已将 ${unsynced.length} 项能力同步指令填入目标账号输入框，确认后发送即可`, `Filled ${unsynced.length} capabilities into target account composer`));
+    }, bi(`Sudah mengisi ${unsynced.length} prompt sinkronisasi kemampuan ke kotak input akun tujuan; periksa lalu kirim`, `Filled ${unsynced.length} capabilities into target account composer`));
   });
   document.querySelectorAll<HTMLElement>("[data-sync-one-cap]").forEach((el) => {
     el.onclick = () => {
@@ -3715,10 +3722,10 @@ function bindEvents(): void {
       void runAction(async () => {
         await api.selectAccount(targetId);
         const res = await api.injectTextToActiveMuse(prompt, false);
-        if (!res.ok) throw new Error(res.error || bi("填入同步指令失败", "Failed to fill sync prompt"));
+        if (!res.ok) throw new Error(res.error || bi("Gagal mengisi prompt sinkronisasi", "Failed to fill sync prompt"));
         if (!cap.syncedAccountIds.includes(targetId)) cap.syncedAccountIds.push(targetId);
         saveSharedCapabilities();
-      }, bi(`已将「${cap.name}」同步指令填入目标账号输入框`, `Filled '${cap.name}' sync prompt into target account`));
+      }, bi(`Sudah mengisi “${cap.name}” ke kotak input akun tujuan`, `Filled '${cap.name}' sync prompt into target account`));
     };
   });
   document.querySelectorAll<HTMLElement>("[data-delete-cap]").forEach((el) => {
@@ -3759,7 +3766,7 @@ function bindEvents(): void {
     el.onclick = () => {
       const preset = BUILTIN_SKILL_PRESETS[Number(el.dataset.addPresetSkill)];
       if (!preset) return;
-      void runAction(() => api.upsertSkill(preset), `已添加预设技能「${preset.name}」`);
+      void runAction(() => api.upsertSkill(preset), `Skill preset sudah ditambahkan: “${preset.name}”`);
     };
   });
 
@@ -3776,8 +3783,8 @@ function bindEvents(): void {
       void runAction(async () => {
         await api.setSection("accounts");
         const res = await api.injectTextToActiveMuse(sk.content, false);
-        if (!res.ok) throw new Error(res.error || "请先选中并打开一个 Muse 账号");
-      }, `已将「${sk.name}」填入 Muse 输入框`);
+        if (!res.ok) throw new Error(res.error || "Pilih dan buka satu akun Muse dulu");
+      }, `Sudah mengisi “${sk.name}” ke kotak input Muse`);
     };
   });
 
@@ -3815,7 +3822,7 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-delete-skill]").forEach((el) => {
     el.onclick = () => {
-      if (!confirm("确定删除该 Skill？")) return;
+      if (!confirm("Hapus Skill ini?")) return;
       void runAction(() => api.deleteSkill(el.dataset.deleteSkill!));
     };
   });
@@ -3849,7 +3856,7 @@ function bindEvents(): void {
 
   document.querySelectorAll<HTMLElement>("[data-delete-plugin]").forEach((el) => {
     el.onclick = () => {
-      if (!confirm("确定卸载该自定义插件及其附带技能？")) return;
+      if (!confirm("Copot plugin kustom ini beserta Skill bawaannya?")) return;
       void runAction(() => api.deletePlugin(el.dataset.deletePlugin!));
     };
   });
@@ -3989,7 +3996,7 @@ function bindEvents(): void {
     document.getElementById("btn-save-relay-port")?.addEventListener("click", () => {
       const p = Number(rm.portInput);
       if (!Number.isFinite(p) || p < 1024 || p > 65535) {
-        showToast("端口范围需在 1024 ~ 65535 之间", true);
+        showToast("Rentang port harus antara 1024 ~ 65535", true);
         return;
       }
       void runAction(() => api.updateRelayConfig({ port: Math.round(p) }));
@@ -4000,8 +4007,8 @@ function bindEvents(): void {
         rm.diagResult = {
           ok: false,
           normalizedUrl: "",
-          summary: "请先输入中继地址",
-          hint: "填好 Cloudflare Worker 地址后再点测试，或点下方排障助手粘贴部署日志。",
+          summary: "Masukkan alamat relay dulu",
+          hint: "Isi alamat Cloudflare Worker lalu klik tes, atau klik asisten diagnosis di bawah dan tempel log deploy.",
           steps: [],
         };
         render();
@@ -4015,12 +4022,12 @@ function bindEvents(): void {
         if (res.normalizedUrl) {
           rm.relayUrlInput = res.normalizedUrl;
         }
-        showToast(res.ok ? res.summary : `检测未通过：${res.summary}`, !res.ok);
+        showToast(res.ok ? res.summary : `Pemeriksaan gagal: ${res.summary}`, !res.ok);
       } catch (err) {
         rm.diagResult = {
           ok: false,
           normalizedUrl: clean,
-          summary: "检测执行失败",
+          summary: "Pemeriksaan gagal dijalankan",
           hint: String((err as Error)?.message || err),
           steps: [],
         };
@@ -4069,7 +4076,7 @@ function bindEvents(): void {
       const cmd = (e.currentTarget as HTMLElement).dataset.cmd || "";
       if (cmd) {
         void navigator.clipboard?.writeText(cmd).catch(() => {});
-        showToast("已复制修复命令到剪贴板");
+        showToast("Perintah perbaikan sudah disalin ke clipboard");
       }
     });
     document.getElementById("btn-copy-lan-pair")?.addEventListener("click", () => {
@@ -4078,7 +4085,7 @@ function bindEvents(): void {
       const link = base && cfg?.token ? `${base}/#pair=${cfg.token}` : snapshot?.relayState?.pairUrl || "";
       if (link) {
         void navigator.clipboard?.writeText(link).catch(() => {});
-        showToast("已复制局域网配对链接");
+        showToast("Tautan pairing jaringan lokal sudah disalin");
       }
     });
     document.getElementById("btn-open-lan-preview")?.addEventListener("click", () => {
@@ -4091,11 +4098,11 @@ function bindEvents(): void {
       const link = snapshot?.relayState?.remotePairUrl || "";
       if (link) {
         void navigator.clipboard?.writeText(link).catch(() => {});
-        showToast("已复制公网加密配对链接");
+        showToast("Tautan pairing terenkripsi internet sudah disalin");
       }
     });
     document.getElementById("btn-reset-relay-secrets")?.addEventListener("click", () => {
-      if (!confirm("确定要重置配对密钥吗？旧二维码与已配对的手机将立即断开，需要重新扫码。")) return;
+      if (!confirm("Atur ulang kunci pairing? Kode QR lama dan ponsel yang sudah ter-pairing akan langsung terputus dan harus memindai ulang.")) return;
       void runAction(() => api.resetRelaySecrets());
     });
   }
@@ -4143,7 +4150,7 @@ function bindEvents(): void {
       m.proxyUrl = proxy;
       m.timezone = (document.getElementById("m-acc-tz") as HTMLInputElement)?.value || "";
       m.cookieText = (document.getElementById("m-acc-cookie") as HTMLTextAreaElement)?.value || "";
-      m.proxyTestMsg = "正在测速…";
+      m.proxyTestMsg = "Mengukur kecepatan…";
       render();
       void runAction(async () => {
         const res = await api.testProxy(proxy);
@@ -4159,9 +4166,9 @@ function bindEvents(): void {
       const note = (document.getElementById("m-acc-note") as HTMLInputElement)?.value || "";
       const tagsRaw = (document.getElementById("m-acc-tags") as HTMLInputElement)?.value || "";
       const tags = tagsRaw
-        .split(/[,，、;；]+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
+       .split(/[,,, ;; ]+/)
+       .map((t) => t.trim())
+       .filter(Boolean);
       const proxyUrl = (document.getElementById("m-acc-proxy") as HTMLInputElement)?.value || "";
       const timezone = (document.getElementById("m-acc-tz") as HTMLInputElement)?.value || "";
       const cookieText = (document.getElementById("m-acc-cookie") as HTMLTextAreaElement)?.value || "";
@@ -4275,7 +4282,7 @@ function bindEvents(): void {
         });
         m.name = "";
         render();
-      }, "已添加外部 Agent");
+      }, "Agent eksternal sudah ditambahkan");
     });
   }
 
@@ -4325,8 +4332,8 @@ function bindEvents(): void {
     document.getElementById("btn-submit-gk")?.addEventListener("click", () => {
       syncDrafts();
       const memberRoles = Object.entries(m.memberRoles)
-        .filter(([, role]) => role.trim())
-        .map(([keyStr, role]) => {
+       .filter(([, role]) => role.trim())
+       .map(([keyStr, role]) => {
           const [kind, id] = keyStr.split(":") as [MemberKind, string];
           return { member: { kind, id }, role };
         });
@@ -4338,7 +4345,7 @@ function bindEvents(): void {
           memberRoles,
         });
         await openModal(null);
-      }, "已保存群聊知识与技能");
+      }, "Pengetahuan & Skill grup tersimpan");
     });
   }
 
@@ -4356,7 +4363,7 @@ function bindEvents(): void {
           content: (document.getElementById("m-sk-content") as HTMLTextAreaElement).value,
         });
         await openModal(null);
-      }, "已保存 Skill");
+      }, "Skill tersimpan");
     });
   }
 
@@ -4442,17 +4449,17 @@ function setupNativeWindowInteractions(): void {
     }
     if (e.key === "=" || e.key === "+") {
       e.preventDefault();
-      void api.setActiveMuseZoom(0.1).then((r) => showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`));
+      void api.setActiveMuseZoom(0.1).then((r) => showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`));
       return;
     }
     if (e.key === "-") {
       e.preventDefault();
-      void api.setActiveMuseZoom(-0.1).then((r) => showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`));
+      void api.setActiveMuseZoom(-0.1).then((r) => showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`));
       return;
     }
     if (e.key === "0") {
       e.preventDefault();
-      void api.setActiveMuseZoom(0).then((r) => showToast(`${bi("页面缩放", "Zoom")}: ${r.zoomPercent}%`));
+      void api.setActiveMuseZoom(0).then((r) => showToast(`${bi("Zoom halaman", "Zoom")}: ${r.zoomPercent}%`));
       return;
     }
     if (e.key === "\\") {
@@ -4500,12 +4507,12 @@ function patchUpdateProgressInPlace(next: ManagerSnapshot): boolean {
     el.textContent = `${pct}%`;
   });
   document.querySelectorAll<HTMLElement>("[data-upd-progress-msg]").forEach((el) => {
-    el.textContent = nextUpd.message || "正在自动更新…";
+    el.textContent = nextUpd.message || "Memperbarui otomatis…";
   });
   const topPill = document.getElementById("btn-open-update-modal");
-  if (topPill) topPill.innerHTML = `${ICO.download} 更新中 ${pct}%`;
+  if (topPill) topPill.innerHTML = `${ICO.download} Memperbarui ${pct}%`;
   const setBtn = document.getElementById("btn-open-update-modal-settings");
-  if (setBtn) setBtn.innerHTML = `${ICO.download} 更新中 ${pct}%`;
+  if (setBtn) setBtn.innerHTML = `${ICO.download} Memperbarui ${pct}%`;
   return true;
 }
 
@@ -4538,7 +4545,7 @@ function patchDownloadProgressInPlace(next: ManagerSnapshot): boolean {
     if (itemMeta) {
       itemMeta.textContent = hasTot
         ? `${formatDownloadSize(d.receivedBytes)} / ${formatDownloadSize(d.totalBytes)} (${pct}%)`
-        : `${formatDownloadSize(d.receivedBytes)} · 下载中…`;
+        : `${formatDownloadSize(d.receivedBytes)} · Mengunduh…`;
     }
     const itemBar = document.querySelector<HTMLElement>(`[data-dl-item-bar="${d.id}"]`);
     if (itemBar) {

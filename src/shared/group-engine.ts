@@ -34,7 +34,7 @@ function isAsciiAlnum(ch: string | undefined): boolean {
 }
 
 /**
- * Parses @all / @全体 / @member mentions from message text.
+ * Parses @all / @semua / @全体 (legacy) / @member mentions from message text.
  */
 export function parseAtMentions(
   content: string,
@@ -64,10 +64,14 @@ export function parseAtMentions(
       continue;
     }
     const after = content.slice(idx + 1);
+    const afterLower = after.toLowerCase();
     if (
       after.startsWith("全体成员") ||
       after.startsWith("全体") ||
       after.startsWith("所有人") ||
+      (afterLower.startsWith("semua anggota") && !isAsciiAlnum(after[13])) ||
+      (afterLower.startsWith("semuanya") && !isAsciiAlnum(after[8])) ||
+      (afterLower.startsWith("semua") && !isAsciiAlnum(after[5])) ||
       (startsWithIgnoreCase(after, "all") !== null && !isAsciiAlnum(after[3]))
     ) {
       mentionAll = true;
@@ -114,7 +118,7 @@ export function stripRoutingMentions(
   content: string,
   eligibleMembers: EligibleMember[]
 ): string {
-  const aliases = [...eligibleMembers.map((m) => m.alias), "全体成员", "全体", "所有人", "all", "muse", "api", "cli"].sort(
+  const aliases = [...eligibleMembers.map((m) => m.alias), "semua anggota", "semuanya", "semua", "全体成员", "全体", "所有人", "all", "muse", "api", "cli"].sort(
     (a, b) => b.length - a.length
   );
 
@@ -171,13 +175,13 @@ export function selectAutoChannelAccount(
   excluded: MemberKey[]
 ): EligibleMember {
   const now = ctx.nowMs ?? Date.now();
-  const channelLabel = channel === "muse" ? "Muse" : channel === "api" ? "OpenAI API" : "本地 CLI";
+  const channelLabel = channel === "muse" ? "Muse" : channel === "api" ? "OpenAI API" : "CLI lokal";
   const candidatesRaw = eligibleMembers.filter(
     (m) => m.key.kind === channel && !excluded.some((ex) => memberKeysEqual(ex, m.key))
   );
 
   if (candidatesRaw.length === 0) {
-    throw new Error(`渠道「${channelLabel}」下暂无可用成员`);
+    throw new Error(`Belum ada anggota yang tersedia di saluran "${channelLabel}"`);
   }
 
   const usable: Array<{
@@ -228,7 +232,7 @@ export function selectAutoChannelAccount(
   }
 
   if (usable.length === 0) {
-    throw new Error(`渠道「${channelLabel}」下所有账号额度已耗尽或待授权`);
+    throw new Error(`Semua akun di saluran "${channelLabel}" kuotanya habis atau menunggu otorisasi`);
   }
 
   const stickyKey = ctx.stickyChannelAccount.get(`${ctx.group.id}:${channel}`);
@@ -282,14 +286,14 @@ export function buildGroupMemberPrompt(params: {
   const sysSections: string[] = [];
   if (includeKnowledge) {
     if (myRole) {
-      sysSections.push(`你的群聊角色：${myRole}（请侧重从该视角回答）。`);
+      sysSections.push(`Peran Anda dalam grup: ${myRole} (jawablah terutama dari sudut pandang tersebut).`);
     }
     if (group.sharedContext.trim()) {
-      sysSections.push(`[共享上下文]\n${group.sharedContext.trim().slice(0, 3200)}`);
+      sysSections.push(`[Konteks bersama]\n${group.sharedContext.trim().slice(0, 3200)}`);
     }
     if (allSkills.length > 0) {
-      const lines = allSkills.map((sk) => `- 《${sk.name.trim()}》：${sk.content.trim()}`);
-      sysSections.push(`[已启用技能]\n${lines.join("\n").slice(0, 4200)}`);
+      const lines = allSkills.map((sk) => `- "${sk.name.trim()}": ${sk.content.trim()}`);
+      sysSections.push(`[Skill aktif]\n${lines.join("\n").slice(0, 4200)}`);
     }
   }
 
@@ -299,14 +303,14 @@ export function buildGroupMemberPrompt(params: {
       .map((m) => `@${m.alias}`);
     if (peers.length > 0 && hopDepth < group.maxRelayHops) {
       sysSections.push(
-        `[A2A 接力规则] 你是「${memberAlias}」。若需要其他成员继续补充或验证，可在回复末尾用 ${peers.join(" / ")} 点名接力（剩余可接力 ${group.maxRelayHops - hopDepth} 跳）；若结论已完整则无需点名。`
+        `[Aturan estafet A2A] Anda adalah "${memberAlias}". Jika anggota lain perlu melanjutkan, melengkapi, atau memverifikasi, sebut mereka di akhir balasan dengan ${peers.join(" / ")} untuk meneruskan estafet (sisa ${group.maxRelayHops - hopDepth} lompatan estafet); jika kesimpulan sudah lengkap, tidak perlu menyebut siapa pun.`
       );
     }
   }
 
   const stageClean = (stageInstruction || "").trim();
   if (stageClean) {
-    sysSections.push(`[阶段要求]\n${stageClean}`);
+    sysSections.push(`[Persyaratan tahap]\n${stageClean}`);
   }
 
   const systemPrompt = sysSections.join("\n\n");
@@ -318,8 +322,8 @@ export function buildGroupMemberPrompt(params: {
 
   const combinedWebPrompt = [
     systemPrompt,
-    `[当前问题]\n${userPrompt}`,
-    "（请直接回答「当前问题」，不要复述上方方括号标题）",
+    `[Pertanyaan saat ini]\n${userPrompt}`,
+    "(Silakan jawab langsung \"Pertanyaan saat ini\". Jangan ulangi judul dalam kurung siku di atas)",
   ].join("\n\n");
 
   return { systemPrompt, userPrompt, combinedWebPrompt };
@@ -332,28 +336,28 @@ export function buildReviewStageInstruction(
   critiques: Array<{ author: string; content: string }> = []
 ): string {
   if (stage === "draft") {
-    return "你负责「方案初稿」阶段：请先给出一份结构清晰、可落地的首版方案或核心解答，供后续成员交叉评审。";
+    return "Anda bertugas pada tahap \"Draf awal\": berikan dulu draf solusi atau jawaban inti versi pertama yang strukturnya jelas dan dapat diterapkan, agar anggota berikutnya dapat meninjaunya secara silang.";
   }
   if (stage === "critique") {
     return [
-      `你负责「交叉评审」阶段。以下是「${draftAuthor}」提交的方案初稿：`,
+      `Anda bertugas pada tahap "Tinjauan silang". Berikut draf awal yang diajukan "${draftAuthor}":`,
       "---",
       draftText.slice(0, 3500),
       "---",
-      "请重点指出该初稿的遗漏、边界风险、假设漏洞或可优化点，并提出具体改进建议。",
+      "Fokuslah menunjukkan kekurangan, risiko batas, celah asumsi, atau hal yang dapat dioptimalkan dari draf tersebut, lalu berikan saran perbaikan yang konkret.",
     ].join("\n");
   }
   const critiqueSummary = critiques
-    .map((c) => `【${c.author} 评审意见】\n${c.content.slice(0, 1800)}`)
+    .map((c) => `[Pendapat tinjauan ${c.author}]\n${c.content.slice(0, 1800)}`)
     .join("\n\n");
   return [
-    `你负责「综合定稿」阶段。以下是「${draftAuthor}」的方案初稿与评审意见：`,
-    "--- 初稿 ---",
+    `Anda bertugas pada tahap "Kesimpulan akhir". Berikut draf awal dari "${draftAuthor}" beserta pendapat tinjauannya:`,
+    "--- Draf awal ---",
     draftText.slice(0, 2500),
-    "--- 评审意见 ---",
+    "--- Pendapat tinjauan ---",
     critiqueSummary.slice(0, 4000),
     "---",
-    "请吸收合理建议、修正已发现问题，输出最终定稿结论。",
+    "Serap saran yang masuk akal, perbaiki masalah yang ditemukan, lalu keluarkan kesimpulan akhir.",
   ].join("\n");
 }
 
@@ -373,10 +377,10 @@ export function summarizeLatestRoundForContext(group: GroupChatRecord): string |
   if (replies.length === 0) return null;
 
   const topic = userMsg.content.replace(/\s+/g, " ").trim().slice(0, 42);
-  const lines = [`[本轮结论汇总 · ${topic}]`];
+  const lines = [`[Ringkasan kesimpulan putaran ini · ${topic}]`];
   for (const rep of replies) {
     const snippet = rep.content.replace(/\s+/g, " ").trim().slice(0, 320);
-    const stageTag = rep.stageLabel ? `（${rep.stageLabel}）` : "";
+    const stageTag = rep.stageLabel ? `(${rep.stageLabel})` : "";
     lines.push(`- ${rep.senderName}${stageTag}: ${snippet}`);
   }
   return lines.join("\n");

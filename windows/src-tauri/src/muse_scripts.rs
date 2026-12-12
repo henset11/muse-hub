@@ -147,7 +147,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
       const BAD_EMAIL_RE = /^(?:support|privacy|help|legal|press|noreply|no-reply|info|security|contact|abuse|feedback|sales|terms|hello|team|admin|postmaster|notifications)@/i;
       const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
       const PROVIDER_EMAIL_RE = /@(?:[a-z0-9-]+\.)?(?:muse\.ai|meta\.com|facebook\.com)$/i;
-      const BAD_NAME_RE = /^(?:Meta|Muse|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|待登录账号|已登录账号|通用|设置)$/i;
+      const BAD_NAME_RE = /^(?:Meta|Muse|Button|Settings|Profile|Account|User|Avatar|Loading|Unknown|Hatch|Home|Chat|New Chat|Log in|Sign up|Akun menunggu login|Akun Muse|Umum|Pengaturan|待登录账号|已登录账号|通用|设置)$/i;
       const isGoodEmail = (s) => typeof s === 'string' && EMAIL_RE.test(s.trim().toLowerCase()) && !BAD_EMAIL_RE.test(s.trim().toLowerCase()) && !s.toLowerCase().endsWith('@example.com') && !s.toLowerCase().endsWith('@sentry.io');
       const recordApiEmail = (raw) => {
         if (!isGoodEmail(raw)) return;
@@ -168,7 +168,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
           if (!el || el.tagName !== 'INPUT') return;
           const t = (el.type || '').toLowerCase();
           const n = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '')).toLowerCase();
-          if (t === 'email' || /email|邮箱|mail/.test(n)) {
+          if (t === 'email' || /email|邮箱|mail|surel/.test(n)) {
             const v = (el.value || '').trim();
             if (isGoodEmail(v)) window.__museTypedEmail = v.toLowerCase();
           }
@@ -199,20 +199,20 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         if (!('state' in u) && !('percentUsed' in u) && !('percent_used' in u) && !('quotaStatus' in u) && !('quota_status' in u)) return null;
         const subType = s.subscriptionType || s.subscription_type || '';
         const tierName = (s.tier && typeof s.tier.name === 'string' && s.tier.name.trim()) || '';
-        const planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim()) || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim()) || tierName || (subType === 'PAID' ? '订阅版' : subType === 'FREE' ? '免费版' : '基础额度');
+        const planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim()) || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim()) || tierName || (subType === 'PAID' ? 'Berlangganan' : subType === 'FREE' ? 'Gratis' : 'Kuota dasar');
         const rawPct = typeof u.percentUsed === 'number' ? u.percentUsed : u.percent_used;
         const qStatus = u.quotaStatus || u.quota_status || '';
         let planUsedPercent = null;
         if (u.state !== 'UNLIMITED' && typeof rawPct === 'number' && Number.isFinite(rawPct)) planUsedPercent = Math.max(0, Math.min(100, Math.round(rawPct)));
         else if (qStatus === 'DEPLETED') planUsedPercent = 100;
         const rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim()) || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim()) || '';
-        const planValue = rawVal || (u.state === 'UNLIMITED' ? '无限额度' : planUsedPercent !== null ? ('已使用 ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? '已用尽' : qStatus === 'LOW' ? '额度偏低' : '额度充足');
+        const planValue = rawVal || (u.state === 'UNLIMITED' ? 'Kuota tak terbatas' : planUsedPercent !== null ? ('Terpakai ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? 'Kuota habis' : qStatus === 'LOW' ? 'Kuota menipis' : 'Kuota cukup');
         let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
         if (!planSubtext) {
           const rawReset = u.resetsAt ?? u.resets_at;
           if (typeof rawReset === 'number' && rawReset > 1000000000) {
             const d = new Date(rawReset > 100000000000 ? rawReset : rawReset * 1000);
-            if (!Number.isNaN(d.getTime())) planSubtext = '将在 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日重置';
+            if (!Number.isNaN(d.getTime())) planSubtext = 'Direset pada ' + d.getDate() + '/' + (d.getMonth() + 1);
           }
         }
         const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
@@ -220,14 +220,14 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
         let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
         if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
-          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || '额外的使用额度';
+          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Kuota tambahan';
           if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
           else if (topupVal) {
             const mp = topupVal.match(/(\d{1,3})\s*%/);
             if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
           }
-          extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
-          extraSubtext = '从不过期';
+          extraValue = topupVal || (extraUsedPercent !== null ? ('Terpakai ' + extraUsedPercent + '%') : null);
+          extraSubtext = 'Tidak pernah kedaluwarsa';
         }
         return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
       };
@@ -291,13 +291,13 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
           const total = node.total_credits ?? node.monthly_limit ?? node.quota_limit;
           if (typeof total === 'number' && total > 0) {
             const pct = Math.max(0, Math.min(100, Math.round((remCredits / total) * 100)));
-            setQuota('剩余 ' + remCredits + '/' + total, pct);
+            setQuota('Sisa ' + remCredits + '/' + total, pct);
           } else {
-            setQuota('剩余额度 ' + remCredits, null);
+            setQuota('Sisa kuota ' + remCredits, null);
           }
         }
         if (node.code === 'out_of_credits' || node.error === 'rate_limit_exceeded') {
-          setQuota('额度已用尽', 0);
+          setQuota('Kuota habis', 0);
         }
         const keys = Object.keys(node);
         for (let i = 0; i < keys.length && i < 40; i++) {
@@ -586,11 +586,11 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         }
 
         // Auto-approve watcher
-        const BASE_DANGER_RE = /删除|移除|注销|清空|退出登录|退出账户|确认退出|支付|付款|购买|订阅|充值|转账|密码|更改邮箱|停用|封禁|delete|remove|logout|log out|sign out|payment|purchase|billing|checkout|subscribe|charge|transfer|password|deactivate/i;
-        const PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续)|要允许|你的助手想要|助手想要|approve|approval|authorize|permission|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm|allow\s+.{0,32}\bto\b/i;
-        const SINGLE_APPROVE_BTN_RE = /^(?:允许(?!.*(?:始终|总是))[^，。！？]{0,10}|本次允许|仅允许一次|批准(?!.*(?:始终|总是))[^，。！？]{0,10}|同意(?:并继续)?|确认授权|确认允许|继续执行|allow(?!\s+always)(?:\s+(?:once|this\s+time))?|approve(?:\s+once)?|authorize|grant)$/i;
-        const APPROVE_BTN_RE = /^(?:(?:允许|本次允许|仅允许一次|始终允许|总是允许|批准|始终批准|确认)[^，。！？]{0,18}|同意(?:并继续)?|确认授权|确认允许|继续执行|(?:allow|always\s+allow|approve|always\s+approve|authorize|grant|confirm)(?:\s+[\w\s'-]{1,28})?)$/i;
-        const REJECT_BTN_RE = /^(?:(?:拒绝|不允许|不批准)[^，。！？]{0,12}|取消|暂不|以后再说|(?:deny|decline|reject|don't allow)|cancel|never)$/i;
+        const BASE_DANGER_RE = /hapus|keluar|pembayaran|berlangganan|kata sandi|nonaktifkan|删除|移除|注销|清空|退出登录|退出账户|确认退出|支付|付款|购买|订阅|充值|转账|密码|更改邮箱|停用|封禁|delete|remove|logout|log out|sign out|payment|purchase|billing|checkout|subscribe|charge|transfer|password|deactivate/i;
+        const PROMPT_RE = /izin|persetujuan|memerlukan izin|memerlukan persetujuan|授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续)|要允许|你的助手想要|助手想要|approve|approval|authorize|permission|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm|allow\s+.{0,32}\bto\b/i;
+        const SINGLE_APPROVE_BTN_RE = /^(?:izinkan(?:\s+sekali)?|setujui|lanjutkan|允许(?!.*(?:始终|总是))[^，。！？]{0,10}|本次允许|仅允许一次|批准(?!.*(?:始终|总是))[^，。！？]{0,10}|同意(?:并继续)?|确认授权|确认允许|继续执行|allow(?!\s+always)(?:\s+(?:once|this\s+time))?|approve(?:\s+once)?|authorize|grant)$/i;
+        const APPROVE_BTN_RE = /^(?:izinkan|setujui|konfirmasi|lanjutkan|(?:允许|本次允许|仅允许一次|始终允许|总是允许|批准|始终批准|确认)[^，。！？]{0,18}|同意(?:并继续)?|确认授权|确认允许|继续执行|(?:allow|always\s+allow|approve|always\s+approve|authorize|grant|confirm)(?:\s+[\w\s'-]{1,28})?)$/i;
+        const REJECT_BTN_RE = /^(?:tolak|batal|nanti saja|(?:拒绝|不允许|不批准)[^，。！？]{0,12}|取消|暂不|以后再说|(?:deny|decline|reject|don't allow)|cancel|never)$/i;
         const clickedAt = new WeakMap();
         const getLbl = (b) => ((b.innerText || b.textContent || b.getAttribute('aria-label') || '') + '').replace(/\s+/g, ' ').trim();
         const isDanger = (txt) => {
@@ -808,7 +808,7 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
       const bodyText = (document.body && document.body.innerText) || '';
 
       if (isMetaCenter) {
-        if (/Log in to Meta|登录\s*Meta|Create a Meta account|创建\s*Meta\s*账户|Sign up for Meta/i.test(bodyText)) {
+        if (/Log in to Meta|Masuk ke Meta|登录\s*Meta|Create a Meta account|Buat akun Meta|创建\s*Meta\s*账户|Sign up for Meta|Daftar ke Meta/i.test(bodyText)) {
           return mk({ loggedOut: true });
         }
         push(bodyText);
@@ -819,14 +819,14 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
 
       const hasComposer = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]')).some((el) => !el.disabled && el.getBoundingClientRect().width > 120);
       if (/^\/(login|signin|signup|auth)\b/.test(path)) return mk({ loggedOut: true });
-      if (!hasComposer && !/^\/(settings|profile|account)\b/.test(path) && /登录或创建账户|登录\s*Muse|Log in to Muse|Log in or sign up|Continue with email|输入验证码|verification code/i.test(bodyText)) return mk({ loggedOut: true });
-      if (/^\/blocked\b/.test(path)) return mk({ pageError: '账号需安全验证或受限，请在右侧页面处理' });
+      if (!hasComposer && !/^\/(settings|profile|account)\b/.test(path) && /登录或创建账户|Masuk atau buat akun|登录\s*Muse|Masuk ke Muse|Log in to Muse|Log in or sign up|Continue with email|Lanjutkan dengan email|输入验证码|Masukkan kode verifikasi|verification code/i.test(bodyText)) return mk({ loggedOut: true });
+      if (/^\/blocked\b/.test(path)) return mk({ pageError: 'Akun memerlukan verifikasi keamanan atau dibatasi, tangani di halaman sebelah kanan' });
 
       const isDegradedSettings = /^\/(settings|profile|account)\b/.test(path) &&
-        /(?:Meta\s*账户|Meta\s*Account)/i.test(bodyText) &&
-        /(?:帮助与支持|Help\s*&\s*support)/i.test(bodyText) &&
-        /(?:^|\n)\s*(?:退出|Log out)\s*(?:\n|$)/i.test(bodyText) &&
-        !/订阅|使用量|用量|Subscription|Usage|Billing/i.test(bodyText);
+        /(?:Meta\s*账户|Akun\s*Meta|Meta\s*Account)/i.test(bodyText) &&
+        /(?:帮助与支持|Bantuan\s*&\s*dukungan|Help\s*&\s*support)/i.test(bodyText) &&
+        /(?:^|\n)\s*(?:退出|Keluar|Log out)\s*(?:\n|$)/i.test(bodyText) &&
+        !/订阅|Berlangganan|使用量|Penggunaan|用量|Subscription|Usage|Billing|Penagihan/i.test(bodyText);
 
       if (typeof window.__museRefreshBackendQuota === 'function') window.__museRefreshBackendQuota(false);
       if (typeof window.__museVerifySession === 'function') window.__museVerifySession(false);
@@ -835,7 +835,7 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
       if (isDegradedSettings) {
         if (!window.__museAuthCheck || window.__museAuthCheck.inflight || !window.__museAuthCheck.checkedAt) return mk({});
         if (window.__museAuthCheck.status === 'invalid') return mk({ loggedOut: true, staleSession: true });
-        return mk({ pageError: '登录态异常，请退出或清理重登' });
+        return mk({ pageError: 'Status login tidak normal, silakan keluar atau bersihkan lalu login kembali' });
       }
       if (!hasComposer && window.__museAuthCheck && window.__museAuthCheck.status === 'invalid') return mk({ loggedOut: true, staleSession: true });
       if (!hasComposer && !/^\/(settings|profile|account)\b/.test(path) && (!window.__museAuthCheck || window.__museAuthCheck.status !== 'ok')) return mk({});
@@ -943,12 +943,12 @@ pub const IDENTITY_PROBE_JS: &str = r####"  (() => {
           || (typeof window.__museFindAuthPrompt === 'function' && window.__museFindAuthPrompt())) {
         botStatus = 'needs_auth';
       } else {
-        const stopBtn = Array.from(document.querySelectorAll('button[aria-label*="停止"], button[aria-label*="Stop" i], button[data-testid*="stop" i], [aria-busy="true"]'))
+        const stopBtn = Array.from(document.querySelectorAll('button[aria-label*="Berhenti" i], button[aria-label*="停止"], button[aria-label*="Stop" i], button[data-testid*="stop" i], [aria-busy="true"]'))
           .some((el) => { const r = el.getBoundingClientRect(); return r.width >= 12 && r.height >= 12; });
         const hatchBusy = Array.from(document.querySelectorAll('[data-hatch-status], [data-agent-status], [class*="thinking" i], [class*="working" i]'))
           .some((el) => {
             const st = ((el.getAttribute('data-hatch-status') || el.getAttribute('data-agent-status') || el.innerText || '') + '').toLowerCase();
-            return /work|think|search|run|generat|stream|busy|思考|工作中|搜索中|生成中|处理中/.test(st) && el.getBoundingClientRect().width > 0;
+            return /work|think|search|run|generat|stream|busy|berpikir|bekerja|mencari|membuat|memproses|思考|工作中|搜索中|生成中|处理中/.test(st) && el.getBoundingClientRect().width > 0;
           });
         if (stopBtn || hatchBusy) botStatus = 'working';
       }
@@ -970,13 +970,13 @@ pub const LIGHT_BOT_STATUS_PROBE_JS: &str = r####"  (() => {
           || (typeof window.__museFindAuthPrompt === 'function' && window.__museFindAuthPrompt())) {
         return 'needs_auth';
       }
-      const stopBtn = Array.from(document.querySelectorAll('button[aria-label*="停止"], button[aria-label*="Stop" i], button[data-testid*="stop" i], [aria-busy="true"]'))
+      const stopBtn = Array.from(document.querySelectorAll('button[aria-label*="Berhenti" i], button[aria-label*="停止"], button[aria-label*="Stop" i], button[data-testid*="stop" i], [aria-busy="true"]'))
         .some((el) => { try { const st = getComputedStyle(el); return st.display !== 'none' && st.visibility !== 'hidden'; } catch (_) { return false; } });
       if (stopBtn) return 'working';
       const hatchBusy = Array.from(document.querySelectorAll('[data-hatch-status], [data-agent-status], [class*="thinking" i], [class*="working" i]'))
         .some((el) => {
           const st = ((el.getAttribute('data-hatch-status') || el.getAttribute('data-agent-status') || el.innerText || '') + '').toLowerCase();
-          return /work|think|search|run|generat|stream|busy|思考|工作中|搜索中|生成中|处理中/.test(st);
+          return /work|think|search|run|generat|stream|busy|berpikir|bekerja|mencari|membuat|memproses|思考|工作中|搜索中|生成中|处理中/.test(st);
         });
       return hatchBusy ? 'working' : 'idle';
     } catch (_) {
@@ -1003,7 +1003,7 @@ pub const WAKE_GROUP_WEBVIEW_JS: &str = r####"  (() => {
       document.dispatchEvent(new Event('visibilitychange'));
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       const txt = (document.body && document.body.innerText) || '';
-      const connecting = /(?:正在连接|连接中|Connecting|Reconnecting|离线|重连中)/i.test(txt.slice(0, 600));
+      const connecting = /(?:正在连接|Sedang menyambungkan|连接中|Menyambungkan|Connecting|Reconnecting|Menyambung ulang|离线|Luring|重连中)/i.test(txt.slice(0, 600));
       return JSON.stringify({ connecting });
     } catch (_) {
       return JSON.stringify({ connecting: false });
@@ -1086,7 +1086,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
         }
         if ((typeof window.__museHasPendingApproval === 'function' && window.__museHasPendingApproval())
             || (typeof window.__museFindAuthPrompt === 'function' && window.__museFindAuthPrompt())) {
-          return JSON.stringify({ ok: false, status: 'needs_auth', error: '检测到页面授权确认，请前往该账号页面点击允许' });
+          return JSON.stringify({ ok: false, status: 'needs_auth', error: 'Konfirmasi otorisasi halaman terdeteksi, buka halaman akun tersebut dan klik Izinkan' });
         }
 
         const loginInputs = document.querySelectorAll('input[type="password"], input[type="email"]');
@@ -1100,7 +1100,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
           const type = (el.getAttribute('type') || '').toLowerCase();
           if (type === 'hidden' || type === 'password' || type === 'email' || type === 'search') return false;
           const ph = ((el.getAttribute('placeholder') || el.getAttribute('aria-label') || '') + '').toLowerCase();
-          if (/\b(search|filter)\b|搜索|筛选/.test(ph)) return false;
+          if (/\b(search|filter)\b|cari|saring|搜索|筛选/.test(ph)) return false;
           return isVis(el, 80, 16);
         };
 
@@ -1133,18 +1133,18 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
 
         if (!composer) {
           if ((window.__museAuthCheck && window.__museAuthCheck.status === 'invalid') || hasLoginForm || /^\/(login|signin|signup|auth)\b/.test(path)) {
-            return JSON.stringify({ ok: false, status: 'logged_out', error: '该账号登录态已失效，请前往重新登录' });
+            return JSON.stringify({ ok: false, status: 'logged_out', error: 'Status login akun ini sudah tidak berlaku, silakan login kembali' });
           }
           const bodyTxt = (document.body && document.body.innerText) || '';
           const hasRetryBtn = Array.from(document.querySelectorAll('button, a, [role="button"]')).some((el) => {
             if (!isVis(el, 16, 12)) return false;
             const label = ((el.innerText || el.getAttribute('aria-label') || '') + '').trim();
-            return /^(?:重试|Try again|退出|Log out)$/i.test(label);
+            return /^(?:重试|Coba lagi|Try again|退出|Keluar|Log out)$/i.test(label);
           });
-          if (/^\/blocked\b/.test(path) || (/(?:^|\n)\s*(?:出错了|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(bodyTxt) && hasRetryBtn)) {
-            return JSON.stringify({ ok: false, status: 'page_error', error: '该账号页面出错，请检查代理或清理重登' });
+          if (/^\/blocked\b/.test(path) || (/(?:^|\n)\s*(?:出错了|Terjadi kesalahan|Something went wrong|Application Error|应用出错)\s*(?:\n|$)/.test(bodyTxt) && hasRetryBtn)) {
+            return JSON.stringify({ ok: false, status: 'page_error', error: 'Halaman akun ini bermasalah, periksa proksi atau bersihkan lalu login kembali' });
           }
-          return JSON.stringify({ ok: false, status: 'no_composer', error: '当前页面未找到聊天输入框，请切换至该账号页检查登录状态' });
+          return JSON.stringify({ ok: false, status: 'no_composer', error: 'Kotak input chat tidak ditemukan di halaman saat ini, beralih ke halaman akun tersebut untuk memeriksa status login' });
         }
 
         const resolveChatColumn = (comp) => {
@@ -1249,7 +1249,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
         const stripBaselineTail = (raw) => {
           let s = (raw || '').trim();
           for (let k = 0; k < 6; k++) {
-            const next = s.replace(/(?:\r?\n|\s|^)(?:\d{1,2}:\d{2}|Muse|已阅读|已发送|已连接|空闲中|复制|Copy|消息|检查下载)$/i, '').trim();
+            const next = s.replace(/(?:\r?\n|\s|^)(?:\d{1,2}:\d{2}|Muse|Sudah dibaca|Sudah terkirim|Sudah terhubung|Siaga|Salin|Pesan|Periksa unduhan|已阅读|已发送|已连接|空闲中|复制|Copy|消息|检查下载)$/i, '').trim();
             if (next === s) break;
             s = next;
           }
@@ -1276,21 +1276,21 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
         const baselineMainNorm = normWs(baselineMainText);
         const baselineBlockNorms = baselineBlocks.map((bt) => normWs(stripBaselineTail(bt))).filter((s) => s.length >= 8);
         const lines = promptText.split('\n').map((l) => l.trim()).filter(Boolean);
-        const isFooterLine = (l) => l.includes('不要复述上方方括号标题') || l.includes('不要重复上方协议标签') || l.includes('不要重复以上协议标签');
+        const isFooterLine = (l) => l.includes('Jangan ulangi judul dalam kurung siku di atas') || l.includes('Jangan ulangi label protokol di atas') || l.includes('不要复述上方方括号标题') || l.includes('不要重复上方协议标签') || l.includes('不要重复以上协议标签');
         const promptNeedle = (lines.length >= 2 && isFooterLine(lines[lines.length - 1]))
           ? lines[lines.length - 2]
           : (lines.length > 0 ? lines[lines.length - 1] : promptText.trim());
-        const headCandidates = lines.filter((l) => !/^\[[^\]]{1,24}\]$/.test(l) && !isFooterLine(l));
+        const headCandidates = lines.filter((l) => !/^\[[^\]]{1,40}\]$/.test(l) && !isFooterLine(l));
         const headPick = headCandidates.find((l) => {
           const n40 = normWs(l).slice(0, 40);
           return n40 && (!baselineMainNorm || !baselineMainNorm.includes(n40));
         }) || headCandidates[0] || '';
         const promptHead = headPick.slice(0, 48);
-        const endMarker = '（请直接回答「当前问题」，不要复述上方方括号标题）';
-        const baselineMarkerCount = baselineMainText ? (baselineMainText.split(endMarker).length - 1) : 0;
+        const endMarkers = ['（请直接回答「当前问题」，不要复述上方方括号标题）', '(Jawab langsung “Pertanyaan saat ini”. Jangan ulangi judul dalam kurung siku di atas.)', '(Silakan jawab langsung "Pertanyaan saat ini". Jangan ulangi judul dalam kurung siku di atas)'];
+        const baselineMarkerCount = baselineMainText ? endMarkers.reduce((n, mk) => n + (baselineMainText.split(mk).length - 1), 0) : 0;
         const baselineNeedleCount = (baselineMainText && promptNeedle) ? (baselineMainText.split(promptNeedle).length - 1) : 0;
         const baselineHeadCount = (baselineMainText && promptHead) ? (baselineMainText.split(promptHead).length - 1) : 0;
-        const busyRe = /Researching\s+\w+|Searching\s+for\b|正在搜索|正在联网搜索|正在检索|正在读取|正在解析|正在加载|正在生成|正在处理|努力思考中|努力工作中/gi;
+        const busyRe = /Researching\s+\w+|Searching\s+for\b|Sedang mencari|Sedang berpikir|Sedang bekerja|Sedang memuat|Sedang membuat|Sedang memproses|正在搜索|正在联网搜索|正在检索|正在读取|正在解析|正在加载|正在生成|正在处理|努力思考中|努力工作中/gi;
         const baselineBodyBusyCount = ((document.body && document.body.innerText) ? (document.body.innerText.match(busyRe) || []).length : 0);
 
         if (window.__museNet) { window.__museNet.esText = ''; window.__museNet.wsText = ''; }
@@ -1358,7 +1358,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
           if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
           if (!isVis(b, 16, 16)) return false;
           const label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.innerText || '')).trim().toLowerCase();
-          if (/stop|停止|attach|upload|voice|mic|record|menu|上传|附件|附加|语音|录音|听写|dictat|模型/.test(label)) return false;
+          if (/stop|berhenti|停止|attach|lampiran|upload|unggah|voice|suara|mic|record|rekam|menu|上传|附件|附加|语音|录音|听写|dictat|模型/.test(label)) return false;
           return true;
         };
         const findSendBtn = (allowSvgFallback) => {
@@ -1378,7 +1378,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
             for (const b of scope.querySelectorAll('button, [role="button"]')) {
               if (!isUsableSendBtn(b)) continue;
               const label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.innerText || '')).trim().toLowerCase();
-              if (b.getAttribute('type') === 'submit' || /send|submit|发送|提交|提问/.test(label)) return b;
+              if (b.getAttribute('type') === 'submit' || /send|kirim|submit|发送|提交|提问/.test(label)) return b;
             }
           }
           if (allowSvgFallback) {
@@ -1387,7 +1387,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
               const btns = Array.from(near.querySelectorAll('button, [role="button"]')).filter((b) => {
                 if (!isUsableSendBtn(b)) return false;
                 const label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.innerText || '')).trim().toLowerCase();
-                if (/plus|add|新建|历史/.test(label)) return false;
+                if (/plus|add|baru|riwayat|新建|历史/.test(label)) return false;
                 return Boolean(b.querySelector('svg'));
               });
               if (btns.length > 0) return btns[btns.length - 1];
@@ -1465,7 +1465,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         const jobId = __JOB_ID__;
         const memberAlias = (__ALIAS__ || '').trim();
         const job = window.__museGroupJobs && window.__museGroupJobs[jobId];
-        if (!job) return JSON.stringify({ state: 'error', text: '', error: '页面已刷新或任务上下文已丢失' });
+        if (!job) return JSON.stringify({ state: 'error', text: '', error: 'Halaman telah dimuat ulang atau konteks tugas hilang' });
 
         const isVis = (el, minW = 16, minH = 12) => {
           if (!el || !el.isConnected) return false;
@@ -1489,7 +1489,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         }
         if ((typeof window.__museHasPendingApproval === 'function' && window.__museHasPendingApproval())
             || (typeof window.__museFindAuthPrompt === 'function' && window.__museFindAuthPrompt())) {
-          return JSON.stringify({ state: 'needs_auth', text: job.lastText || '', error: '该账号触发授权确认，请前往原生页面点击允许后重试' });
+          return JSON.stringify({ state: 'needs_auth', text: job.lastText || '', error: 'Akun ini memicu konfirmasi otorisasi, buka halaman aslinya, klik Izinkan, lalu coba lagi' });
         }
 
         const isInteractiveBtn = (b) => {
@@ -1500,7 +1500,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         const sendBtns = Array.from(document.querySelectorAll('button, [role="button"]')).filter((b) => {
           if (!isInteractiveBtn(b)) return false;
           const t = (b.innerText || b.getAttribute('aria-label') || b.getAttribute('title') || b.getAttribute('data-testid') || '').trim();
-          return /^(发送|发送消息|Send|Send message)$/i.test(t);
+          return /^(发送|发送消息|Kirim|Kirim pesan|Send|Send message)$/i.test(t);
         });
         const overlapsSendBtn = (el) => {
           if (!el || !sendBtns.length) return false;
@@ -1513,7 +1513,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         };
 
         const adapterStops = Array.isArray(adapter.stopButtonSelectors) ? adapter.stopButtonSelectors.filter(Boolean) : [];
-        const baseStopSelector = 'button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]';
+        const baseStopSelector = 'button[aria-label*="Berhenti" i], button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]';
         const stopSelector = adapterStops.length ? adapterStops.join(', ') + ', ' + baseStopSelector : baseStopSelector;
         let domGenerating = false;
         let stopEls = [];
@@ -1528,7 +1528,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
           for (const b of document.querySelectorAll('button, [role="button"]')) {
             if (!isInteractiveBtn(b) || overlapsSendBtn(b)) continue;
             const txt = (b.innerText || b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
-            if (/^(停止|停止生成|Stop|Stop generating)$/i.test(txt)) { domGenerating = true; break; }
+            if (/^(停止|停止生成|Berhenti|Berhenti membuat|Stop|Stop generating)$/i.test(txt)) { domGenerating = true; break; }
           }
         }
 
@@ -1591,21 +1591,21 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
           }
         }
 
-        const busyRe = /Researching\s+\w+|Searching\s+for\b|正在搜索|正在联网搜索|正在检索|正在读取|正在解析|正在加载|正在生成|正在处理|努力思考中|努力工作中/gi;
+        const busyRe = /Researching\s+\w+|Searching\s+for\b|Sedang mencari|Sedang berpikir|Sedang bekerja|Sedang memuat|Sedang membuat|Sedang memproses|正在搜索|正在联网搜索|正在检索|正在读取|正在解析|正在加载|正在生成|正在处理|努力思考中|努力工作中/gi;
         const curBodyBusyCount = ((document.body && document.body.innerText) ? (document.body.innerText.match(busyRe) || []).length : 0);
         if (curBodyBusyCount > (job.baselineBodyBusyCount || 0)) domGenerating = true;
 
         const extraWords = Array.isArray(adapter.transientStatusWords) ? adapter.transientStatusWords.map((w) => String(w || '').trim()).filter(Boolean) : [];
-        const extraIdleRe = /^(?:空闲中|已连接|已阅读|消息|检查下载|Idle|Connected|Muse)$/i;
+        const extraIdleRe = /^(?:Siaga|Sudah terhubung|Sudah dibaca|Pesan|Periksa unduhan|空闲中|已连接|已阅读|消息|检查下载|Idle|Connected|Muse)$/i;
         let statusBusy = false;
         let progressText = '';
-        const isIdleOnlyStatus = (s) => /^(?:(?:Muse|空闲中|已连接|已阅读|消息|检查下载|Idle|Connected)[….\s]*)+$/i.test((s || '').trim());
+        const isIdleOnlyStatus = (s) => /^(?:(?:Muse|Siaga|Sudah terhubung|Sudah dibaca|Pesan|Periksa unduhan|空闲中|已连接|已阅读|消息|检查下载|Idle|Connected)[….\s]*)+$/i.test((s || '').trim());
         const isTransientStatusText = (s) => {
           const t = (s || '').trim();
           if (!t) return false;
           if (memberAlias && t.toLowerCase() === memberAlias.toLowerCase()) return true;
           if (extraWords.some((w) => t === w || t === ('Muse\n' + w))) return true;
-          return /^(?:(?:Muse)[ \t\r\n]+(?:正在[\u4e00-\u9fa5]{1,10}|[\u4e00-\u9fa5]{1,8}中|已连接|已阅读|消息|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)[….\s]*|(?:Muse)[ \t\r\n]*|(?:正在预热|预热中|空闲中|已连接|连接中|正在连接|仍在发送中|发送中|努力工作中|工作中|努力思考中|正在思考|思考中|正在搜索|正在搜索网页|正在联网搜索|搜索中|正在检索|检索中|正在回复|回复中|正在分析|分析中|正在查询|查询中|正在处理|处理中|正在生成|生成中|正在准备|准备中|加载中|待命中|已阅读|消息|检查下载|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)[….\s]*)+$/i.test(t);
+          return /^(?:(?:Muse)[ \t\r\n]+(?:正在[\u4e00-\u9fa5]{1,10}|[\u4e00-\u9fa5]{1,8}中|已连接|已阅读|消息|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)[….\s]*|(?:Muse)[ \t\r\n]*|(?:正在预热|预热中|空闲中|已连接|连接中|正在连接|仍在发送中|发送中|努力工作中|工作中|努力思考中|正在思考|思考中|正在搜索|正在搜索网页|正在联网搜索|搜索中|正在检索|检索中|正在回复|回复中|正在分析|分析中|正在查询|查询中|正在处理|处理中|正在生成|生成中|正在准备|准备中|加载中|待命中|Sedang menyiapkan|Siaga|Sudah terhubung|Sedang menyambungkan|Masih mengirim|Sedang mengirim|Sedang bekerja|Sedang berpikir|Sedang mencari|Sedang membalas|Sedang menganalisis|Sedang memproses|Sedang membuat|Sedang memuat|Menunggu giliran|Sudah dibaca|Pesan|Periksa unduhan|已阅读|消息|检查下载|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)[….\s]*)+$/i.test(t);
         };
         const isTransientProgressOnly = (txt) => {
           const s = (txt || '').trim();
@@ -1626,13 +1626,13 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         const escRe = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const cleanChrome = (txt) => {
           let s = (txt || '')
-            .replace(/(\r?\n\s*(复制|Copy|Copy code|Regenerate|重新生成|重试|Retry|Share|分享|Edit|编辑|Like|Dislike)\s*)+$/gi, '')
+            .replace(/(\r?\n\s*(复制|Salin|Copy|Copy code|Regenerate|Buat ulang|重新生成|重试|Coba lagi|Retry|Share|Bagikan|分享|Edit|Ubah|编辑|Like|Suka|Dislike|Tidak suka)\s*)+$/gi, '')
             .trim();
           if (isTransientProgressOnly(s)) { statusBusy = true; if (!progressText) progressText = s; return ''; }
           if (isTransientStatusText(s)) { if (!isIdleOnlyStatus(s) && !extraIdleRe.test(s)) statusBusy = true; return ''; }
-          const leadStatusRe = /^(?:(?:Muse)\s*\r?\n+|(?:正在预热|预热中|空闲中|仍在发送中|发送中|正在搜索网页|正在联网搜索|正在搜索|搜索中|正在思考|思考中|读取中|解析中|处理中|生成中|正在[^\r\n。！？!?]{1,28}[。….]?|已(?:搜索|阅读|读取|检索|解析)[^\r\n]{0,20}[。….]?|Thinking[.\s]*|Searching[.\s]*|Reading[.\s]*|Thought for \d+s?)\s*\r?\n+)+/i;
+          const leadStatusRe = /^(?:(?:Muse)\s*\r?\n+|(?:Sedang menyiapkan|Siaga|Masih mengirim|Sedang mengirim|Sedang mencari|Sedang berpikir|Sedang memproses|Sedang membuat|正在预热|预热中|空闲中|仍在发送中|发送中|正在搜索网页|正在联网搜索|正在搜索|搜索中|正在思考|思考中|读取中|解析中|处理中|生成中|正在[^\r\n。！？!?]{1,28}[。….]?|已(?:搜索|阅读|读取|检索|解析)[^\r\n]{0,20}[。….]?|Thinking[.\s]*|Searching[.\s]*|Reading[.\s]*|Thought for \d+s?)\s*\r?\n+)+/i;
           s = s.replace(leadStatusRe, '').trim();
-          const tailRe = /(?:(?:Muse)[ \t\r\n]+(?:正在[\u4e00-\u9fa5]{1,10}|[\u4e00-\u9fa5]{1,8}中|已连接|已阅读|消息|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)(?:[ \t\r\n]+消息)?)+$|(?:\r?\n|\s|^)(?:Muse|已连接|连接中|正在连接|正在预热|预热中|空闲中|仍在发送中|发送中|努力工作中|工作中|努力思考中|正在思考|思考中|正在搜索|正在搜索网页|搜索中|正在检索|检索中|正在回复|回复中|正在分析|分析中|正在查询|查询中|正在处理|处理中|正在生成|生成中|正在准备|准备中|加载中|待命中|消息|检查下载|停止|发送|Sending|已阅读|附加文件|开始听写|添加附件|发送消息|留下心情|共享页面|更多选项|\d{1,2}:\d{2})$/i;
+          const tailRe = /(?:(?:Muse)[ \t\r\n]+(?:正在[\u4e00-\u9fa5]{1,10}|[\u4e00-\u9fa5]{1,8}中|已连接|已阅读|消息|Thinking|Warming\s*up|Sending|Working|Searching|Researching|Replying|Retrieving|Loading|Idle|Connected)(?:[ \t\r\n]+消息)?)+$|(?:\r?\n|\s|^)(?:Muse|Sudah terhubung|Sedang menyambungkan|Sedang menyiapkan|Siaga|Masih mengirim|Sedang mengirim|Sedang bekerja|Sedang berpikir|Sedang mencari|Sedang membalas|Sedang menganalisis|Sedang memproses|Sedang membuat|Sedang memuat|Menunggu giliran|Pesan|Periksa unduhan|Berhenti|Kirim|Kirim pesan|Sudah dibaca|Tambah lampiran|Opsi lainnya|已连接|连接中|正在连接|正在预热|预热中|空闲中|仍在发送中|发送中|努力工作中|工作中|努力思考中|正在思考|思考中|正在搜索|正在搜索网页|搜索中|正在检索|检索中|正在回复|回复中|正在分析|分析中|正在查询|查询中|正在处理|处理中|正在生成|生成中|正在准备|准备中|加载中|待命中|消息|检查下载|停止|发送|Sending|已阅读|附加文件|开始听写|添加附件|发送消息|留下心情|共享页面|更多选项|\d{1,2}:\d{2})$/i;
           for (let k = 0; k < 10; k++) {
             let next = s.replace(tailRe, '').trim();
             if (memberAlias) {
@@ -1660,9 +1660,9 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
           const nt = normWs(s);
           if (nt.length >= 12 && promptNormWs.includes(nt)) return true;
           if (job.promptHead && s.includes(job.promptHead) && s.length <= promptNorm.length + 120) return true;
-          if (promptNorm.startsWith('[阶段要求]') && s.startsWith('[阶段要求]') && s.length <= promptNorm.length + 120) return true;
+          if (((promptNorm.startsWith('[阶段要求]') && s.startsWith('[阶段要求]')) || (promptNorm.startsWith('[Ketentuan tahap]') && s.startsWith('[Ketentuan tahap]')) || (promptNorm.startsWith('[Persyaratan tahap]') && s.startsWith('[Persyaratan tahap]'))) && s.length <= promptNorm.length + 120) return true;
           if (job.promptNeedle && s === job.promptNeedle && s.length <= promptNorm.length + 12) return true;
-          if ((s.includes('不要复述上方方括号标题') || s.includes('不要重复上方协议标签') || s.includes('不要重复以上协议标签')) && (s.includes('[当前问题]') || s.includes('[用户问题]') || s.includes('[当前群聊发言]'))) return true;
+          if ((s.includes('Jangan ulangi judul dalam kurung siku di atas') || s.includes('Jangan ulangi label protokol di atas') || s.includes('不要复述上方方括号标题') || s.includes('不要重复上方协议标签') || s.includes('不要重复以上协议标签')) && (s.includes('[Pertanyaan saat ini]') || s.includes('[Pertanyaan pengguna]') || s.includes('[Pesan grup saat ini]') || s.includes('[当前问题]') || s.includes('[用户问题]') || s.includes('[当前群聊发言]'))) return true;
           return false;
         };
 
@@ -1728,7 +1728,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         const stripTailLite = (raw) => {
           let s = (raw || '').trim();
           for (let k = 0; k < 6; k++) {
-            const next = s.replace(/(?:\r?\n|\s|^)(?:\d{1,2}:\d{2}|Muse|已阅读|已发送|已连接|空闲中|复制|Copy|消息|检查下载)$/i, '').trim();
+            const next = s.replace(/(?:\r?\n|\s|^)(?:\d{1,2}:\d{2}|Muse|Sudah dibaca|Sudah terkirim|Sudah terhubung|Siaga|Salin|Pesan|Periksa unduhan|已阅读|已发送|已连接|空闲中|复制|Copy|消息|检查下载)$/i, '').trim();
             if (next === s) break;
             s = next;
           }
@@ -1776,10 +1776,11 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         const allNodes = rawNodeList.filter((el) => !isExcluded(el) && !isMessageWrapper(el) && isVis(el, 20, 12));
 
         const fullMain = extractCleanText(searchRoot, true);
-        const endMarker = '（请直接回答「当前问题」，不要复述上方方括号标题）';
+        const endMarkers = ['（请直接回答「当前问题」，不要复述上方方括号标题）', '(Jawab langsung “Pertanyaan saat ini”. Jangan ulangi judul dalam kurung siku di atas.)', '(Silakan jawab langsung "Pertanyaan saat ini". Jangan ulangi judul dalam kurung siku di atas)'];
+        const endMarker = endMarkers.reduce((best, mk) => (fullMain.lastIndexOf(mk) > fullMain.lastIndexOf(best) ? mk : best), endMarkers[0]);
         const markerIdx = fullMain.lastIndexOf(endMarker);
         const needleIdx = job.promptNeedle ? fullMain.lastIndexOf(job.promptNeedle) : -1;
-        const curMarkerCount = fullMain ? (fullMain.split(endMarker).length - 1) : 0;
+        const curMarkerCount = fullMain ? endMarkers.reduce((n, mk) => n + (fullMain.split(mk).length - 1), 0) : 0;
         const curNeedleCount = (fullMain && job.promptNeedle) ? (fullMain.split(job.promptNeedle).length - 1) : 0;
         const curHeadCount = (fullMain && job.promptHead) ? (fullMain.split(job.promptHead).length - 1) : 0;
         const hasNewMarker = curMarkerCount > (job.baselineMarkerCount || 0);
@@ -1827,7 +1828,7 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
 
         let userTurnBox = userAnchorEl;
         if (userTurnBox) {
-          const trivialSiblingRe = /^(?:\d{1,2}:\d{2}|👍|❤️|😂|🎉|复制|编辑|重试|Copy|Edit|Retry|已发送|已读)$/i;
+          const trivialSiblingRe = /^(?:\d{1,2}:\d{2}|👍|❤️|😂|🎉|复制|Salin|编辑|Ubah|重试|Coba lagi|Copy|Edit|Retry|Sudah terkirim|已发送|Sudah dibaca|已读)$/i;
           let cur = userTurnBox.parentElement;
           while (cur && cur !== searchRoot && cur !== chatCol && cur !== document.body) {
             if (composerBar && cur.contains(composerBar)) break;
@@ -2027,21 +2028,21 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
         if (!isGenerating && fatalChatNet && (now - (fatalChatNet.updatedAt || fatalChatNet.startedAt)) >= 2500) {
           cleanupJob();
           const msg = (fatalChatNet.status === 401 || fatalChatNet.status === 403)
-            ? ('账号登录态已失效（HTTP ' + fatalChatNet.status + '），请前往该账号页面重新登录')
+            ? ('Status login akun sudah tidak berlaku (HTTP ' + fatalChatNet.status + '), buka halaman akun tersebut untuk login kembali')
             : fatalChatNet.status === 429
-              ? '触发站点限流（HTTP 429），请稍后点击重试'
-              : ('接口返回异常（HTTP ' + fatalChatNet.status + (fatalChatNet.errorSnippet ? '：' + fatalChatNet.errorSnippet : '') + '）');
+              ? 'Batas laju situs terpicu (HTTP 429), klik coba lagi nanti'
+              : ('Antarmuka mengembalikan respons tidak normal (HTTP ' + fatalChatNet.status + (fatalChatNet.errorSnippet ? ': ' + fatalChatNet.errorSnippet : '') + ')');
           return JSON.stringify({ state: 'error', text: '', error: msg });
         }
 
-        const stuckStillSending = Boolean(progressText && progressText.includes('仍在发送中') && elapsedMs >= 15000);
+        const stuckStillSending = Boolean(progressText && (progressText.includes('仍在发送中') || progressText.includes('Masih mengirim')) && elapsedMs >= 15000);
         if (stuckStillSending) {
           cleanupJob();
           return JSON.stringify({ state: 'stalled_retry', text: '', error: '' });
         }
 
         if (isAsyncAgent && !job.lastText && !progressText && sentIntoDom && elapsedMs >= 7000) {
-          progressText = okPost ? ('已送达（HTTP ' + okPost.status + '），等待回复…') : '消息已发出，等待回复…';
+          progressText = okPost ? ('Terkirim (HTTP ' + okPost.status + '), menunggu balasan…') : 'Pesan telah terkirim, menunggu balasan…';
         }
 
         const timedOut = stillUnsent
@@ -2053,12 +2054,12 @@ pub fn build_group_poll_js(adapter: &SiteAdapterConfig, job_id: &str, member_ali
           cleanupJob();
           const waitedSec = Math.round(elapsedMs / 1000);
           const msg = stillUnsent
-            ? '消息已填入但未能自动触发发送，请前往该账号页面检查输入框'
+            ? 'Pesan telah diisi tetapi pengiriman otomatis gagal terpicu, buka halaman akun tersebut untuk memeriksa kotak input'
             : okPost
-              ? ('消息已送达（已等待 ' + waitedSec + ' 秒），但未收到新回复，可前往该账号页查看或点击重试')
+              ? ('Pesan telah terkirim (sudah menunggu ' + waitedSec + ' detik), tetapi belum ada balasan baru, buka halaman akun tersebut untuk melihat atau klik coba lagi')
               : (!sentIntoDom && !relevantNet.some((e) => e.method === 'POST'))
-                ? '未检测到发送请求发出，请检查该账号登录或网络状态后重试'
-                : ('发送后未检测到新回复（已等待 ' + waitedSec + ' 秒），可前往查看或点击重试');
+                ? 'Permintaan pengiriman tidak terdeteksi terkirim, periksa status login atau jaringan akun tersebut lalu coba lagi'
+                : ('Tidak ada balasan baru terdeteksi setelah pengiriman (sudah menunggu ' + waitedSec + ' detik), buka untuk melihat atau klik coba lagi');
           return JSON.stringify({ state: 'error', text: '', error: msg });
         }
 
@@ -2081,7 +2082,7 @@ pub fn build_inject_composer_js(text: &str, auto_submit: bool) -> String {
         const list = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]'))
           .filter((el) => !el.disabled && !el.readOnly && el.getBoundingClientRect().width >= 80);
         const el = list.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0];
-        if (!el) return JSON.stringify({ ok: false, error: '未在当前页面找到 Muse 输入框' });
+        if (!el) return JSON.stringify({ ok: false, error: 'Kotak input Muse tidak ditemukan di halaman saat ini' });
         el.focus();
         if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
           const desc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
@@ -2096,7 +2097,7 @@ pub fn build_inject_composer_js(text: &str, auto_submit: bool) -> String {
         }
         if (autoSubmit) {
           setTimeout(() => {
-            const btn = document.querySelector('button[aria-label*="发送"], button[aria-label*="Send" i], button[type="submit"]');
+            const btn = document.querySelector('button[aria-label*="Kirim" i], button[aria-label*="发送"], button[aria-label*="Send" i], button[type="submit"]');
             if (btn && !btn.disabled) btn.click();
           }, 120);
         }
@@ -2217,7 +2218,7 @@ pub const RELAY_READ_CHAT_JS: &str = r####"(() => {
     }
 
     let isGenerating = false;
-    const stopEls = document.querySelectorAll('button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]');
+    const stopEls = document.querySelectorAll('button[aria-label*="Berhenti" i], button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]');
     for (const s of stopEls) {
       if (s.closest && s.closest('nav, aside, header')) continue;
       if (isLayoutVisible(s, 12, 12) && !s.disabled) { isGenerating = true; break; }
@@ -2250,7 +2251,7 @@ pub const RELAY_READ_CHAT_JS: &str = r####"(() => {
       return false;
     };
 
-    const CHROME_LINE_RE = /^(?:Muse|已阅读|已读|已发送|已送达|已连接|空闲中|连接中|正在连接|消息|发送|发送消息|停止|复制|Copy|Copy code|Regenerate|重新生成|重试|Retry|Share|分享|Edit|编辑|Like|Dislike|留下心情|回复|共享页面|更多选项|附加文件|开始听写|添加附件|检查下载|Spaces|设置|新建|新对话|New chat|Today|Yesterday|今天|昨天|\d{1,2}:\d{2}|(?:上午|下午|AM|PM)?\s*\d{1,2}:\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:\s+\d{1,2}:\d{2})?|星期[一二三四五六日天](?:\s+\d{1,2}:\d{2})?)$/i;
+    const CHROME_LINE_RE = /^(?:Muse|Sudah dibaca|Sudah terkirim|Sudah terhubung|Siaga|Menyambungkan|Sedang menyambungkan|Pesan|Kirim|Kirim pesan|Berhenti|Salin|Buat ulang|Coba lagi|Bagikan|Ubah|Suka|Tidak suka|Balas|Tambah lampiran|Periksa unduhan|Pengaturan|Baru|Chat baru|Hari ini|Kemarin|已阅读|已读|已发送|已送达|已连接|空闲中|连接中|正在连接|消息|发送|发送消息|停止|复制|Copy|Copy code|Regenerate|重新生成|重试|Retry|Share|分享|Edit|编辑|Like|Dislike|留下心情|回复|共享页面|更多选项|附加文件|开始听写|添加附件|检查下载|Spaces|设置|新建|新对话|New chat|Today|Yesterday|今天|昨天|\d{1,2}:\d{2}|(?:上午|下午|AM|PM)?\s*\d{1,2}:\d{2}|(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:\s+\d{1,2}:\d{2})?|星期[一二三四五六日天](?:\s+\d{1,2}:\d{2})?)$/i;
 
     const extractCleanText = (rootNode) => {
       if (!rootNode) return '';
@@ -2565,8 +2566,8 @@ pub const RELAY_APPROVE_PENDING_JS: &str = r####"(() => {
     if (typeof window.__museScanAutoApprove === 'function' && window.__museScanAutoApprove(true)) {
       return JSON.stringify({ ok: true, approved: true });
     }
-    const denyRe = /(删除|清除|重置|覆盖|强制|格式化|退出|注销|delete|remove|drop|reset|overwrite|format|logout|deny|reject|cancel|拒绝|取消)/i;
-    const allowRe = /^(允许|同意|确认|批准|继续|仅本次允许|Allow|Approve|Confirm|Continue|Accept|Allow once)$/i;
+    const denyRe = /(hapus|bersihkan|timpa|keluar|tolak|batal|删除|清除|重置|覆盖|强制|格式化|退出|注销|delete|remove|drop|reset|overwrite|format|logout|deny|reject|cancel|拒绝|取消)/i;
+    const allowRe = /^(允许|同意|确认|批准|继续|仅本次允许|Izinkan|Setujui|Konfirmasi|Lanjutkan|Izinkan sekali|Allow|Approve|Confirm|Continue|Accept|Allow once)$/i;
     for (const b of document.querySelectorAll('button, [role="button"]')) {
       if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
       const r = b.getBoundingClientRect();
@@ -2597,8 +2598,8 @@ pub const RELAY_OPEN_SIDE_CHATS_JS: &str = r####"(() => {
       return true;
     };
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-    const SIDE_BTN_RE = /^(?:旁聊|子对话|侧边对话|全部旁聊|Side\s*chats?|Side\s*threads?|Threads?)$/i;
-    const MENU_BTN_RE = /(?:旁聊|side\s*chat|thread|sidebar|drawer|menu|侧边栏|菜单|会话列表)/i;
+    const SIDE_BTN_RE = /^(?:Chat samping|Obrolan samping|旁聊|子对话|侧边对话|全部旁聊|Side\s*chats?|Side\s*threads?|Threads?)$/i;
+    const MENU_BTN_RE = /(?:旁聊|chat\s*samping|side\s*chat|thread|sidebar|bilah\s*samping|drawer|menu|侧边栏|菜单|daftar\s*percakapan|会话列表)/i;
 
     const clickables = Array.from(document.querySelectorAll('button, a, [role="button"], [role="tab"], [role="menuitem"], summary, div[tabindex="0"]'))
       .filter((el) => isVis(el, 16, 16));
@@ -2609,10 +2610,10 @@ pub const RELAY_OPEN_SIDE_CHATS_JS: &str = r####"(() => {
     });
     if (explicitSideBtn) {
       if (explicitSideBtn.getAttribute('aria-expanded') === 'true') {
-        return JSON.stringify({ ok: true, clicked: false, alreadyOpen: true, label: clean(explicitSideBtn.innerText || '旁聊') });
+        return JSON.stringify({ ok: true, clicked: false, alreadyOpen: true, label: clean(explicitSideBtn.innerText || 'Chat samping') });
       }
       explicitSideBtn.click();
-      return JSON.stringify({ ok: true, clicked: true, kind: 'side_btn', label: clean(explicitSideBtn.innerText || '旁聊') });
+      return JSON.stringify({ ok: true, clicked: true, kind: 'side_btn', label: clean(explicitSideBtn.innerText || 'Chat samping') });
     }
     const openDialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find((d) => isVis(d, 160, 160));
     if (openDialog) return JSON.stringify({ ok: true, clicked: false, alreadyOpen: true });
@@ -2637,7 +2638,7 @@ pub const RELAY_CLOSE_OVERLAY_JS: &str = r####"(() => {
     for (const d of document.querySelectorAll('[role="dialog"], [aria-modal="true"]')) {
       const r = d.getBoundingClientRect();
       if (r.width < 100 || r.height < 100) continue;
-      const closeBtn = Array.from(d.querySelectorAll('button, [role="button"]')).find((b) => /^(?:关闭|Close|×|✕|返回|Back)$/i.test(((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.innerText || '')).trim()));
+      const closeBtn = Array.from(d.querySelectorAll('button, [role="button"]')).find((b) => /^(?:关闭|Tutup|Close|×|✕|返回|Kembali|Back)$/i.test(((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.innerText || '')).trim()));
       if (closeBtn) closeBtn.click();
     }
     return JSON.stringify({ ok: true });
@@ -2659,9 +2660,9 @@ pub const RELAY_OPEN_SPACES_JS: &str = r####"(() => {
       return true;
     };
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-    const MAIN_OR_FEED_RE = /^(?:主聊|主聊天|主对话|Main\s*chat|动态|Feed|Activity)$/i;
-    const SPACE_TAB_RE = /^(?:空间|全部空间|我的空间|Spaces|Workspace|工作空间)$/i;
-    const SIDEBAR_BTN_RE = /(?:侧边栏|展开|菜单|sidebar|drawer|menu|navigation|nav)/i;
+    const MAIN_OR_FEED_RE = /^(?:主聊|主聊天|Chat utama|主对话|Main\s*chat|动态|Aktivitas|Feed|Activity)$/i;
+    const SPACE_TAB_RE = /^(?:空间|Ruang|全部空间|Semua ruang|我的空间|Ruang saya|Spaces|Workspace|工作空间)$/i;
+    const SIDEBAR_BTN_RE = /(?:侧边栏|bilah samping|展开|perluas|菜单|sidebar|drawer|menu|navigation|navigasi|nav)/i;
     const clickables = Array.from(document.querySelectorAll('a, button, [role="button"], [role="tab"], [role="menuitem"], summary, div[tabindex="0"]'))
       .filter((el) => isVis(el, 16, 16));
     const leftRailVisible = clickables.some((el) => {
@@ -2679,7 +2680,7 @@ pub const RELAY_OPEN_SPACES_JS: &str = r####"(() => {
     if (spaceTab) {
       if (spaceTab.getAttribute('aria-expanded') === 'true') return JSON.stringify({ ok: true, clicked: false, alreadyOpen: true });
       spaceTab.click();
-      return JSON.stringify({ ok: true, clicked: true, kind: 'space_tab', label: clean(spaceTab.innerText || spaceTab.getAttribute('aria-label') || '空间') });
+      return JSON.stringify({ ok: true, clicked: true, kind: 'space_tab', label: clean(spaceTab.innerText || spaceTab.getAttribute('aria-label') || 'Ruang') });
     }
     const topLeftBtns = clickables.filter((b) => {
       const r = b.getBoundingClientRect();
@@ -2709,14 +2710,14 @@ pub const RELAY_LIST_THREADS_JS: &str = r####"(() => {
       return true;
     };
     const cleanLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-    const NAV_SECTION_RE = /^(?:对话|聊天|主页|首页|消息|Chat|Chats|Home|空间|Spaces|工作台|电脑|Computer|Workspace|邮件|收件箱|Inbox|Mail|媒体|视频|Media|应用|插件|工具|连接|Apps|Tools|Integrations|设置|偏好|偏好设置|Settings|Preferences)$/i;
-    const MAIN_CHAT_RE = /^(?:主聊|主聊天|主对话|Main\s*chat|Main)$/i;
-    const FEED_RE = /^(?:动态|Activity|Feed|Updates|探索|Discover)$/i;
-    const TRIGGER_OR_CHROME_RE = /^(?:旁聊|子对话|侧边对话|Side\s*chats?|Side\s*threads?|Threads?|最近|历史|全部|置顶|Pinned|Recent|History|All|关闭|Close|返回|Back|退出|注销|登录|注册|Log out|Sign out|Upgrade|升级|帮助|Help|隐私|Privacy|条款|Terms|折叠|收起|展开|Collapse|Expand|Search|搜索|更多|更多选项|More|发送|Send|停止|Stop|分享|Share|编辑|Edit|删除|Delete|取消|Cancel|确认|Confirm)$/i;
-    const NEW_THREAD_RE = /^(?:新建旁聊|新旁聊|开始旁聊|新建对话|新对话|发起旁聊|New\s*side\s*chat|New\s*thread|New\s*chat|\+\s*(?:旁聊|新建|New))$/i;
-    const NEW_SPACE_RE = /^(?:新建空间|新空间|创建空间|New\s*space|Create\s*space|\+\s*空间)$/i;
-    const SPACE_HEADING_RE = /(?:空间|Spaces?|工作空间|Workspace|文档|笔记|知识库)/i;
-    const SIDE_HEADING_RE = /(?:旁聊|子对话|Side\s*chats?|Side\s*threads?|Threads?)/i;
+    const NAV_SECTION_RE = /^(?:对话|Percakapan|聊天|主页|Beranda|首页|消息|Pesan|Chat|Chats|Home|空间|Ruang|Spaces|工作台|Meja kerja|电脑|Komputer|Computer|Workspace|邮件|Email|收件箱|Kotak masuk|Inbox|Mail|媒体|Media|视频|Video|Media|应用|Aplikasi|插件|Plugin|工具|Alat|连接|Koneksi|Apps|Tools|Integrations|设置|Pengaturan|偏好|Preferensi|偏好设置|Settings|Preferences)$/i;
+    const MAIN_CHAT_RE = /^(?:主聊|主聊天|Chat utama|主对话|Main\s*chat|Main)$/i;
+    const FEED_RE = /^(?:动态|Aktivitas|Activity|Feed|Updates|Pembaruan|探索|Jelajahi|Discover)$/i;
+    const TRIGGER_OR_CHROME_RE = /^(?:Chat samping|Terbaru|Riwayat|Semua|Disematkan|Tutup|Kembali|Keluar|Masuk|Daftar|Tingkatkan|Bantuan|Privasi|Ketentuan|Ciutkan|Perluas|Cari|Lainnya|Opsi lainnya|Kirim|Berhenti|Bagikan|Ubah|Hapus|Batal|Konfirmasi|旁聊|子对话|侧边对话|Side\s*chats?|Side\s*threads?|Threads?|最近|历史|全部|置顶|Pinned|Recent|History|All|关闭|Close|返回|Back|退出|注销|登录|注册|Log out|Sign out|Upgrade|升级|帮助|Help|隐私|Privacy|条款|Terms|折叠|收起|展开|Collapse|Expand|Search|搜索|更多|更多选项|More|发送|Send|停止|Stop|分享|Share|编辑|Edit|删除|Delete|取消|Cancel|确认|Confirm)$/i;
+    const NEW_THREAD_RE = /^(?:Chat samping baru|Percakapan baru|Chat baru|新建旁聊|新旁聊|开始旁聊|新建对话|新对话|发起旁聊|New\s*side\s*chat|New\s*thread|New\s*chat|\+\s*(?:旁聊|新建|New))$/i;
+    const NEW_SPACE_RE = /^(?:新建空间|Ruang baru|新空间|创建空间|Buat ruang|New\s*space|Create\s*space|\+\s*空间|\+\s*Ruang)$/i;
+    const SPACE_HEADING_RE = /(?:空间|Ruang|Spaces?|工作空间|Workspace|文档|Dokumen|笔记|Catatan|知识库|Basis pengetahuan)/i;
+    const SIDE_HEADING_RE = /(?:旁聊|Chat samping|子对话|Side\s*chats?|Side\s*threads?|Threads?)/i;
 
     const curPath = (location.pathname || '/').replace(/\/+$/, '') || '/';
     const winW = window.innerWidth || 1000;
@@ -2757,7 +2758,7 @@ pub const RELAY_LIST_THREADS_JS: &str = r####"(() => {
       const key = (pathname || label).toLowerCase();
       if (!key || seenNavKeys.has(key)) return;
       seenNavKeys.add(key);
-      navTabs.push({ label: label || pathname.replace(/^\//, '') || '主聊天', href: fullHref, pathname, active: Boolean(isActive), unread: Boolean(hasUnread) });
+      navTabs.push({ label: label || pathname.replace(/^\//, '') || 'Chat utama', href: fullHref, pathname, active: Boolean(isActive), unread: Boolean(hasUnread) });
     };
 
     for (const el of document.querySelectorAll('nav a, nav button, aside a, aside button, [role="navigation"] a, [role="navigation"] button, a[href^="/"]')) {
@@ -2771,8 +2772,8 @@ pub const RELAY_LIST_THREADS_JS: &str = r####"(() => {
       const isKnownPath = /^\/(?:spaces|settings|inbox|mail|media|apps|tools|computer|profile|account|explore|files|memory|feed|activity)?$/.test(pathname);
       if ((NAV_SECTION_RE.test(label) || FEED_RE.test(label) || (isKnownPath && pathname)) && inBottomOrNav) {
         const isActive = el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true' || (pathname && pathname === curPath);
-        const hasUnread = Boolean(el.querySelector('[class*="unread" i], [class*="dot" i], [class*="badge" i]') || /未读|unread/i.test(aria));
-        const displayLabel = label || (pathname === '/' ? '主聊天' : pathname === '/spaces' ? '空间' : pathname === '/settings' ? '设置' : pathname.replace(/^\//, ''));
+        const hasUnread = Boolean(el.querySelector('[class*="unread" i], [class*="dot" i], [class*="badge" i]') || /未读|belum dibaca|unread/i.test(aria));
+        const displayLabel = label || (pathname === '/' ? 'Chat utama' : pathname === '/spaces' ? 'Ruang' : pathname === '/settings' ? 'Pengaturan' : pathname.replace(/^\//, ''));
         addNavTab(displayLabel, fullHref, pathname, isActive, hasUnread);
       }
     }
@@ -2875,7 +2876,7 @@ pub const RELAY_LIST_THREADS_JS: &str = r####"(() => {
       if (NAV_SECTION_RE.test(title) && !MAIN_CHAT_RE.test(title)) continue;
 
       const isActive = el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true' || el.getAttribute('data-active') === 'true' || el.getAttribute('data-state') === 'active' || (pathname && pathname === curPath && pathname !== '/');
-      const hasUnread = Boolean(el.querySelector('[class*="unread" i], [class*="dot" i], [class*="badge" i], [data-unread="true"]') || /未读|unread/i.test(aria + ' ' + preview));
+      const hasUnread = Boolean(el.querySelector('[class*="unread" i], [class*="dot" i], [class*="badge" i], [data-unread="true"]') || /未读|belum dibaca|unread/i.test(aria + ' ' + preview));
 
       let kind = '';
       if (MAIN_CHAT_RE.test(title) || pathname === '/') {
@@ -2883,10 +2884,10 @@ pub const RELAY_LIST_THREADS_JS: &str = r####"(() => {
         if (r.left < 240) mainRailLeft = r.left;
       } else if (/^\/(?:spaces?|canvas|docs?|notes?|boards?|workspaces?|projects?)(?:\/|$)/i.test(pathname)) kind = 'space';
       else if (/^\/(?:c|chat|chats|side|side-chat|sidechat|thread|threads|conversation|conversations|dm)\//i.test(pathname)) kind = 'side_chat';
-      else if (/未读更新|unread/i.test(preview)) kind = 'side_chat';
+      else if (/未读更新|pembaruan belum dibaca|unread/i.test(preview)) kind = 'side_chat';
       else kind = findSectionHint(el);
       if (!kind) {
-        if (/空间/.test(title) || /^(?:点子|目标|备忘|待办|日程|Ideas|Goals|Notes|Tasks)$/i.test(title)) kind = 'space';
+        if (/空间|Ruang/.test(title) || /^(?:点子|Ide|目标|Tujuan|备忘|待办|Tugas|日程|Jadwal|Ideas|Goals|Notes|Catatan|Tasks)$/i.test(title)) kind = 'space';
       }
       parsedRows.push({
         el, r, colBucket: Math.round(r.left / 70), inDialogOrDrawer, kind,
@@ -2978,11 +2979,11 @@ pub const RELAY_OPEN_MUSE_SETTINGS_JS: &str = r####"(() => {
       return true;
     };
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-    const SET_RE = /^(?:设置|偏好设置|账号设置|账户设置|通用设置|Settings|Preferences|Account\s*settings)$/i;
-    const MORE_RE = /^(?:更多|菜单|个人|账号|账户|我的|Menu|More|Profile|Account)$/i;
+    const SET_RE = /^(?:设置|Pengaturan|偏好设置|Preferensi|账号设置|Pengaturan akun|账户设置|通用设置|Pengaturan umum|Settings|Preferences|Account\s*settings)$/i;
+    const MORE_RE = /^(?:更多|Lainnya|菜单|Menu|个人|Profil|账号|Akun|账户|我的|Saya|Menu|More|Profile|Account)$/i;
 
     if (/\/settings\b/i.test(location.pathname)) return JSON.stringify({ ok: true, alreadyOpen: true, method: 'url' });
-    const openDialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find((d) => isVis(d, 200, 180) && /(?:设置|订阅|账号|通用|Settings|Subscription|Account|Preferences)/i.test((d.innerText || '').slice(0, 400)));
+    const openDialog = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).find((d) => isVis(d, 200, 180) && /(?:设置|Pengaturan|订阅|Berlangganan|账号|Akun|通用|Umum|Settings|Subscription|Account|Preferences)/i.test((d.innerText || '').slice(0, 400)));
     if (openDialog) return JSON.stringify({ ok: true, alreadyOpen: true, method: 'dialog' });
 
     const els = Array.from(document.querySelectorAll('a, button, [role="button"], [role="menuitem"], [role="tab"]')).filter((el) => isVis(el, 18, 18));
@@ -3074,7 +3075,7 @@ pub fn build_relay_click_item_js(href: Option<&str>, label: Option<&str>) -> Str
         }}
       }}
     }}
-    return JSON.stringify({{ ok: false, error: '未找到对应入口' }});
+    return JSON.stringify({{ ok: false, error: 'Entri yang sesuai tidak ditemukan' }});
   }} catch (err) {{
     return JSON.stringify({{ ok: false, error: String(err && (err.message || err)) }});
   }}
@@ -3110,7 +3111,7 @@ pub const RELAY_READ_SECTION_VIEW_JS: &str = r####"(() => {
       const r = t.getBoundingClientRect();
       if (r.top > winH - 76 && !activeDialog) continue;
       const label = clean((t.innerText || '').split(/\r?\n/)[0] || t.getAttribute('aria-label') || '').slice(0, 32);
-      if (!label || label.length < 2 || /^(?:关闭|Close|×|✕)$/i.test(label)) continue;
+      if (!label || label.length < 2 || /^(?:关闭|Tutup|Close|×|✕)$/i.test(label)) continue;
       const key = label.toLowerCase();
       if (seenTabs.has(key)) continue;
       seenTabs.add(key);
@@ -3135,7 +3136,7 @@ pub const RELAY_READ_SECTION_VIEW_JS: &str = r####"(() => {
       const lines = (row.innerText || '').split(/\r?\n/).map(clean).filter(Boolean);
       if (lines.length === 0) continue;
       const title = lines[0].slice(0, 80);
-      if (title.length < 2 || /^(?:关闭|Close|×|✕)$/i.test(title)) continue;
+      if (title.length < 2 || /^(?:关闭|Tutup|Close|×|✕)$/i.test(title)) continue;
       if (seenTabs.has(title.toLowerCase()) && !row.querySelector('input[type="checkbox"], [role="switch"]')) continue;
       const subtitle = lines.slice(1, 4).join(' · ').slice(0, 160);
       let href = '';
@@ -3161,7 +3162,7 @@ pub const RELAY_READ_SECTION_VIEW_JS: &str = r####"(() => {
       if (!activeDialog && btn.closest('nav, aside')) continue;
       if (btn.closest('[role="tablist"]')) continue;
       const label = clean(btn.innerText || btn.getAttribute('aria-label') || '').slice(0, 36);
-      if (!label || label.length < 2 || /^(?:关闭|Close|×|✕)$/i.test(label)) continue;
+      if (!label || label.length < 2 || /^(?:关闭|Tutup|Close|×|✕)$/i.test(label)) continue;
       if (seenAct.has(label.toLowerCase()) || seenTabs.has(label.toLowerCase())) continue;
       seenAct.add(label.toLowerCase());
       actions.push({ label });
@@ -3170,7 +3171,7 @@ pub const RELAY_READ_SECTION_VIEW_JS: &str = r####"(() => {
 
     const navTabs = [];
     const seenNav = new Set();
-    const NAV_RE = /^(?:对话|主聊|空间|Spaces|工作台|电脑|Computer|邮件|收件箱|Inbox|Mail|媒体|视频|Media|应用|插件|工具|连接|Apps|Tools|设置|Settings)$/i;
+    const NAV_RE = /^(?:对话|Percakapan|主聊|Chat utama|空间|Ruang|Spaces|工作台|Meja kerja|电脑|Komputer|Computer|邮件|Email|收件箱|Kotak masuk|Inbox|Mail|媒体|Media|视频|Video|Media|应用|Aplikasi|插件|Plugin|工具|Alat|连接|Koneksi|Apps|Tools|设置|Pengaturan|Settings)$/i;
     for (const el of document.querySelectorAll('nav a, nav button, aside a, aside button, [role="navigation"] a, [role="navigation"] button, a[href^="/"]')) {
       if (!isVis(el, 18, 18)) continue;
       const hrefRaw = el.getAttribute('href') || '';
@@ -3181,7 +3182,7 @@ pub const RELAY_READ_SECTION_VIEW_JS: &str = r####"(() => {
       const label = clean((el.innerText || '').split(/\r?\n/)[0] || el.getAttribute('aria-label') || el.getAttribute('title') || '').slice(0, 28);
       const isKnown = /^\/(?:spaces|settings|inbox|mail|media|apps|tools|computer|files|memory)$/.test(pathname);
       if (!NAV_RE.test(label) && !isKnown) continue;
-      if (pathname === '/' || /^(?:对话|主聊)$/i.test(label)) continue;
+      if (pathname === '/' || /^(?:对话|Percakapan|主聊|Chat utama)$/i.test(label)) continue;
       const key = (pathname || label).toLowerCase();
       if (seenNav.has(key)) continue;
       seenNav.add(key);
@@ -3274,7 +3275,7 @@ pub fn build_relay_tap_point_js(x: f64, y: f64) -> String {
     const vx = {x};
     const vy = {y};
     const hit = document.elementFromPoint(vx, vy);
-    if (!hit) return JSON.stringify({{ ok: false, error: '点击位置超出页面范围' }});
+    if (!hit) return JSON.stringify({{ ok: false, error: 'Posisi klik di luar area halaman' }});
     if (hit.tagName === 'IFRAME') {{
       try {{
         const ir = hit.getBoundingClientRect();
@@ -3568,7 +3569,7 @@ pub const RELAY_CAPTURE_SPACE_HTML_JS: &str = r####"(() => {
     const isChatLike = sourceKind === 'main' && Boolean(
       targetRoot &&
       (
-        /^\s*(?:助手消息：|用户消息：)/.test((targetRoot.textContent || '').trim()) ||
+        /^\s*(?:助手消息：|Pesan asisten:|用户消息：|Pesan pengguna:)/.test((targetRoot.textContent || '').trim()) ||
         (targetRoot.querySelector('textarea, [contenteditable="true"]') && iframeCount > 0)
       )
     );
@@ -3627,7 +3628,7 @@ pub fn build_relay_click_act_js(act_id: &str, label: &str) -> String {
     for (const f of document.querySelectorAll('iframe')) {{
       try {{ if (tryDoc(f.contentDocument)) return JSON.stringify({{ ok: true, method: 'same_origin_iframe_act' }}); }} catch (_) {{}}
     }}
-    return JSON.stringify({{ ok: false, error: '未找到对应交互元素' }});
+    return JSON.stringify({{ ok: false, error: 'Elemen interaktif yang sesuai tidak ditemukan' }});
   }} catch (err) {{
     return JSON.stringify({{ ok: false, error: String(err && (err.message || err)) }});
   }}
@@ -3640,8 +3641,8 @@ pub const SCAN_SCHEDULED_TASKS_JS: &str = r####"(() => {
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const tasks = [];
     const seen = new Set();
-    const SCHED_RE = /(?:每天|每日|每周|每月|每小时|每隔|定时|预定任务|计划任务|每日同步|心跳|cron|daily|weekly|monthly|hourly|every\s+\d+\s*(?:min|hour|day)|scheduled\s+task|recurring|at\s+\d{1,2}:\d{2}|\d{1,2}:\d{2}\s*(?:AM|PM)?)/i;
-    const STATUS_RE = /(?:已启用|运行中|启用|active|enabled|paused|已暂停|暂停|disabled|已完成|completed|待执行|upcoming)/i;
+    const SCHED_RE = /(?:setiap hari|setiap minggu|setiap bulan|setiap jam|terjadwal|tugas terjadwal|每天|每日|每周|每月|每小时|每隔|定时|预定任务|计划任务|每日同步|心跳|cron|daily|weekly|monthly|hourly|every\s+\d+\s*(?:min|hour|day)|scheduled\s+task|recurring|at\s+\d{1,2}:\d{2}|\d{1,2}:\d{2}\s*(?:AM|PM)?)/i;
+    const STATUS_RE = /(?:已启用|Aktif|运行中|Berjalan|启用|active|enabled|paused|Dijeda|已暂停|暂停|Jeda|disabled|Nonaktif|已完成|Selesai|completed|待执行|Menunggu|upcoming)/i;
     const pushTask = (title, schedule, status) => {
       const t = clean(title).slice(0, 80);
       if (!t || t.length < 2) return;
@@ -3650,8 +3651,8 @@ pub const SCAN_SCHEDULED_TASKS_JS: &str = r####"(() => {
       seen.add(key);
       tasks.push({
         title: t,
-        schedule: clean(schedule).slice(0, 60) || '定时执行',
-        status: clean(status).slice(0, 24) || '已启用',
+        schedule: clean(schedule).slice(0, 60) || 'Terjadwal',
+        status: clean(status).slice(0, 24) || 'Aktif',
       });
     };
     const containers = Array.from(document.querySelectorAll('[data-testid*="schedule" i], [data-testid*="task" i], [class*="schedule" i], [class*="reminder" i], [class*="cron" i], aside, [role="complementary"], [role="dialog"]'));
@@ -3682,7 +3683,7 @@ pub const SCAN_SCHEDULED_TASKS_JS: &str = r####"(() => {
           const raw = m[0];
           const titleM = raw.match(/"(?:title|name|label|prompt|description)"\s*:\s*"([^"]{2,80})"/);
           const stM = raw.match(/"(?:status|state)"\s*:\s*"([^"]{2,24})"/);
-          if (titleM) pushTask(titleM[1], m[1], stM ? stM[1] : '已启用');
+          if (titleM) pushTask(titleM[1], m[1], stM ? stM[1] : 'Aktif');
         }
       }
     }

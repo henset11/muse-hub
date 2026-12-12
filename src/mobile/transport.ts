@@ -204,7 +204,7 @@ export class RelayTransport {
     if (!this.cryptoKey) {
       const rawKey = b64UrlToBytes(this.cfg.e2eeKey);
       if (rawKey.length !== 32) {
-        this.emitStatus({ connected: false, hostOnline: false, error: "配对密钥格式无效（需 32 字节）" });
+        this.emitStatus({ connected: false, hostOnline: false, error: "Format kunci pemasangan tidak valid (harus 32 byte)" });
         return;
       }
       const keyBuf = rawKey.buffer.slice(rawKey.byteOffset, rawKey.byteOffset + rawKey.byteLength) as ArrayBuffer;
@@ -301,7 +301,7 @@ export class RelayTransport {
       };
       ws.onerror = () => {
         if (this.ws !== ws) return;
-        this.emitStatus({ error: "中继连接异常，正在重试…" });
+        this.emitStatus({ error: "Koneksi relay bermasalah, mencoba lagi…" });
       };
       ws.onclose = () => {
         if (this.ws !== ws) return;
@@ -320,7 +320,7 @@ export class RelayTransport {
       this.emitStatus({
         connected: false,
         hostOnline: false,
-        error: e instanceof Error ? e.message : "无法建立 WebSocket 连接",
+        error: e instanceof Error ? e.message : "Tidak dapat membuat koneksi WebSocket",
       });
     }
   }
@@ -336,7 +336,7 @@ export class RelayTransport {
       this.emitStatus({
         connected: true,
         hostOnline: Boolean(msg.hostOnline),
-        error: msg.hostOnline ? null : "电脑端 Muse Hub 暂未在线",
+        error: msg.hostOnline ? null : "Muse Hub di komputer belum online",
       });
       return;
     }
@@ -344,8 +344,8 @@ export class RelayTransport {
       const id = typeof msg.id === "string" ? msg.id : "";
       const errText =
         msg.message === "host_offline"
-          ? "电脑端 Muse Hub 未在线，请确认电脑已打开应用并开启手机互联"
-          : String(msg.message || "中继返回错误");
+          ? "Muse Hub di komputer tidak online. Pastikan aplikasi terbuka di komputer dan Koneksi Ponsel aktif"
+          : String(msg.message || "Relay mengembalikan kesalahan");
       if (id && this.pending.has(id)) {
         const p = this.pending.get(id)!;
         window.clearTimeout(p.timer);
@@ -370,7 +370,7 @@ export class RelayTransport {
           window.clearTimeout(p.timer);
           this.pending.delete(resp.id);
           if (resp.ok) p.resolve(resp.data);
-          else p.reject(new Error(resp.error || "桌面端执行失败"));
+          else p.reject(new Error(resp.error || "Eksekusi di desktop gagal"));
         }
       } catch {
         // ignore invalid/foreign frame
@@ -395,12 +395,12 @@ export class RelayTransport {
         });
         window.clearTimeout(timer);
         if (res.status === 401) {
-          throw new Error("配对令牌已失效，请在电脑端重新扫码配对");
+          throw new Error("Token pemasangan sudah tidak berlaku. Pindai ulang kode di komputer untuk memasangkan lagi");
         }
         const json = (await res.json()) as { ok?: boolean; data?: T; error?: string };
         const latency = Math.round(performance.now() - started);
         if (!json.ok) {
-          throw new Error(json.error || `请求失败 (${res.status})`);
+          throw new Error(json.error || `Permintaan gagal (${res.status})`);
         }
         this.emitStatus({ connected: true, hostOnline: true, latencyMs: latency, error: null });
         return json.data as T;
@@ -408,10 +408,10 @@ export class RelayTransport {
         window.clearTimeout(timer);
         const msg =
           e instanceof Error && e.name === "AbortError"
-            ? "请求超时，请检查手机与电脑是否在同一网络"
+            ? "Permintaan habis waktu. Periksa apakah ponsel dan komputer berada di jaringan yang sama"
             : e instanceof Error
               ? e.message
-              : "连接电脑失败";
+              : "Gagal menyambungkan ke komputer";
         this.emitStatus({ connected: false, hostOnline: false, error: msg });
         throw new Error(msg);
       }
@@ -421,7 +421,7 @@ export class RelayTransport {
     if (!this.cryptoKey) await this.connect();
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       this.openWebSocket();
-      throw new Error("正在连接公网加密中继，请稍候重试…");
+      throw new Error("Sedang menyambungkan ke relay publik terenkripsi, silakan coba lagi sebentar lagi…");
     }
     const id = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const payload = new TextEncoder().encode(JSON.stringify({ id, method, params }));
@@ -438,7 +438,7 @@ export class RelayTransport {
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error("远程响应超时，请确认电脑端在线"));
+        reject(new Error("Respons jarak jauh habis waktu. Pastikan komputer online"));
       }, timeoutMs);
       this.pending.set(id, {
         resolve: (v) => {
@@ -471,7 +471,7 @@ export class RelayTransport {
     if (this.pingTimer) window.clearInterval(this.pingTimer);
     for (const p of this.pending.values()) {
       window.clearTimeout(p.timer);
-      p.reject(new Error("连接已关闭"));
+      p.reject(new Error("Koneksi ditutup"));
     }
     this.pending.clear();
     try {

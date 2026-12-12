@@ -29,28 +29,28 @@ export function buildAuditCapabilitiesPrompt(lang: ResolvedLang): string {
     ].join("\n");
   }
   return [
-    "请盘点你当前账号环境下已安装或配置的全部自定义 Skill（技能文档）以及自定义 MCP / Connector 服务。",
-    "不要包含官方默认能力，也绝不要输出任何 API Key、Token、Cookie、密码等敏感凭证。",
-    "请严格仅用一个 ```json 代码块输出 JSON 数组：",
+    "Silakan inventarisasi semua Skill kustom (dokumen skill) serta layanan MCP / Connector kustom yang terpasang atau terkonfigurasi di lingkungan akun Anda saat ini.",
+    "Jangan sertakan kemampuan bawaan resmi, dan jangan pernah keluarkan kredensial sensitif seperti API Key, Token, Cookie, atau kata sandi.",
+    "Keluarkan secara ketat hanya satu blok kode ```json berisi array JSON:",
     "```json",
     "[",
     "  {",
     '    "kind": "skill",',
-    '    "name": "技能名称",',
-    '    "description": "一句话用途说明",',
-    '    "content": "完整的 SKILL.md 或核心步骤指令"',
+    '    "name": "Nama skill",',
+    '    "description": "Penjelasan kegunaan satu kalimat",',
+    '    "content": "SKILL.md lengkap atau instruksi langkah inti"',
     "  },",
     "  {",
     '    "kind": "mcp",',
-    '    "name": "MCP / Connector 名称",',
-    '    "description": "一句话用途说明",',
-    '    "mcpUrl": "远程服务填 https://...，本地工具留空",',
+    '    "name": "Nama MCP / Connector",',
+    '    "description": "Penjelasan kegunaan satu kalimat",',
+    '    "mcpUrl": "Layanan jarak jauh isi https://..., alat lokal kosongkan",',
     '    "mcpTransport": "streamable-http | sse | stdio",',
-    '    "mcpCommand": "本地 stdio 工具的安装或启动命令（远程留空）"',
+    '    "mcpCommand": "Perintah pemasangan atau peluncuran alat stdio lokal (jarak jauh kosongkan)"',
     "  }",
     "]",
     "```",
-    "若当前没有自定义 Skill 或 MCP，直接输出 `[]`。",
+    "Jika saat ini tidak ada Skill atau MCP kustom, keluarkan langsung `[]`.",
   ].join("\n");
 }
 
@@ -114,19 +114,23 @@ export function buildBatchImportCapabilitiesPrompt(
   items: SharedCapabilityItem[],
   lang: ResolvedLang
 ): string {
+  const labels =
+    lang === "en-US"
+      ? { description: "Description", content: "Content", command: "Command" }
+      : { description: "Deskripsi", content: "Isi", command: "Perintah" };
   const blocks = items.map((it, i) => {
     if (it.kind === "mcp") {
       const lines = [`${i + 1}. [MCP] ${it.name}`];
-      if (it.description) lines.push(`   Description: ${it.description}`);
+      if (it.description) lines.push(`   ${labels.description}: ${it.description}`);
       if (it.mcpUrl) lines.push(`   URL: ${it.mcpUrl}`);
       if (it.mcpTransport) lines.push(`   Transport: ${it.mcpTransport}`);
-      if (it.mcpCommand) lines.push(`   Command: ${it.mcpCommand}`);
+      if (it.mcpCommand) lines.push(`   ${labels.command}: ${it.mcpCommand}`);
       return lines.join("\n");
     }
     return [
       `${i + 1}. [Skill] ${it.name}`,
-      it.description ? `   Description: ${it.description}` : "",
-      it.content ? `   Content:\n${it.content}` : "",
+      it.description ? `   ${labels.description}: ${it.description}` : "",
+      it.content ? `   ${labels.content}:\n${it.content}` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -140,7 +144,7 @@ export function buildBatchImportCapabilitiesPrompt(
     ].join("\n");
   }
   return [
-    "请在当前账号环境中依次安装或配置以下自定义 Skill 与 MCP/Connector 能力，使本账号具备相同工作流（已存在的跳过即可），完成后给我一个简短清单确认：",
+    "Silakan pasang atau konfigurasikan secara berurutan Skill kustom dan kemampuan MCP/Connector berikut di lingkungan akun saat ini agar akun ini memiliki alur kerja yang sama (yang sudah ada boleh dilewati), lalu berikan saya daftar konfirmasi singkat setelah selesai:",
     "",
     blocks.join("\n\n"),
   ].join("\n");
@@ -152,5 +156,5 @@ export function wrapGroupMemoryIsolationPrompt(content: string, lang: ResolvedLa
   if (lang === "en-US") {
     return `[Memory Isolation Notice: This is an independent multi-account collaboration session. Do NOT write facts, tasks, or preferences from this discussion into your long-term main chat memory.]\n\n${clean}`;
   }
-  return `【记忆隔离声明：本次为独立多账号群聊协作讨论，请勿将本轮讨论中的设定、任务或偏好写入你的长期主聊天记忆。】\n\n${clean}`;
+  return `[Pernyataan isolasi memori: ini adalah diskusi kolaborasi grup multiakun yang independen, jangan tulis pengaturan, tugas, atau preferensi dari diskusi putaran ini ke memori obrolan utama jangka panjang Anda.]\n\n${clean}`;
 }

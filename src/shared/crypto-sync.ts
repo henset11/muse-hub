@@ -50,7 +50,7 @@ export function encryptBackupPayload(
 ): EncryptedBackupEnvelope {
   const cleanPass = passphrase.trim();
   if (cleanPass.length < 12) {
-    throw new Error("加密口令长度至少需要 12 位");
+    throw new Error("Kata sandi enkripsi harus minimal 12 karakter");
   }
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
@@ -91,18 +91,18 @@ export function decryptBackupEnvelope(
   try {
     parsed = JSON.parse(rawJson.trim());
   } catch {
-    throw new Error("备份文件不是合法的 JSON 格式");
+    throw new Error("File cadangan bukan JSON yang valid");
   }
   if (!parsed || typeof parsed !== "object") {
-    throw new Error("备份文件内容格式无效");
+    throw new Error("Format isi file cadangan tidak valid");
   }
   const env = parsed as Partial<EncryptedBackupEnvelope>;
   if (env.format !== "muse-switcher-backup-v1") {
-    throw new Error("不支持的备份文件格式（需要 .musebackup 加密备份）");
+    throw new Error("Format file cadangan tidak didukung (perlu cadangan terenkripsi .musebackup)");
   }
   const cleanPass = passphrase.trim();
   if (cleanPass.length < 4) {
-    throw new Error("请输入至少 4 位解密口令");
+    throw new Error("Masukkan kata sandi dekripsi minimal 4 karakter");
   }
   try {
     const salt = Buffer.from(env.salt || "", "base64");
@@ -116,12 +116,12 @@ export function decryptBackupEnvelope(
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
     const payload = JSON.parse(decrypted) as BackupPayload;
     if (!payload || !Array.isArray(payload.accounts)) {
-      throw new Error("备份数据结构损坏");
+      throw new Error("Struktur data cadangan rusak");
     }
     return payload;
   } catch (err) {
-    if (err instanceof Error && err.message.includes("损坏")) throw err;
-    throw new Error("解密失败：口令不正确或备份文件已损坏");
+    if (err instanceof Error && (err.message.includes("损坏") || err.message.includes("rusak"))) throw err;
+    throw new Error("Dekripsi gagal: kata sandi salah atau file cadangan rusak");
   }
 }
 
@@ -135,14 +135,14 @@ export function parseLegacyChromeExtensionExport(rawJson: string): {
   try {
     parsed = JSON.parse(rawJson.trim());
   } catch {
-    throw new Error("旧版扩展导出文件不是合法 JSON");
+    throw new Error("File ekspor ekstensi versi lama bukan JSON yang valid");
   }
   if (!parsed || typeof parsed !== "object" || !("profiles" in parsed)) {
-    throw new Error("未检测到旧版 Muse Hub 扩展的 profiles 字段");
+    throw new Error("Kolom profiles dari ekstensi Muse Hub versi lama tidak ditemukan");
   }
   const profiles = (parsed as { profiles: Record<string, unknown> }).profiles;
   if (!profiles || typeof profiles !== "object") {
-    throw new Error("profiles 格式无效");
+    throw new Error("Format profiles tidak valid");
   }
 
   const out: Array<{ alias: string; note: string; savedAt: number; cookies: CookieSpec[] }> = [];
@@ -172,26 +172,26 @@ export function parseLegacyChromeExtensionExport(rawJson: string): {
       });
     }
     out.push({
-      alias: typeof p.name === "string" && p.name.trim() ? p.name.trim() : "导入账号",
+      alias: typeof p.name === "string" && p.name.trim() ? p.name.trim() : "Akun impor",
       note: typeof p.note === "string" ? p.note.trim() : "",
       savedAt: typeof p.savedAt === "number" ? p.savedAt : Date.now(),
       cookies,
     });
   }
   if (out.length === 0) {
-    throw new Error("旧版扩展备份中没有任何可导入的账号");
+    throw new Error("Tidak ada akun yang dapat diimpor dari cadangan ekstensi versi lama");
   }
   return { accounts: out };
 }
 
 function resolveWebDavFileUrl(cfg: WebDavConfig): string {
   const base = cfg.url.trim();
-  if (!base) throw new Error("请填写 WebDAV 地址");
+  if (!base) throw new Error("Isi alamat WebDAV");
   let parsed: URL;
   try {
     parsed = new URL(base);
   } catch {
-    throw new Error("WebDAV 地址格式无效");
+    throw new Error("Format alamat WebDAV tidak valid");
   }
   const host = parsed.hostname.toLowerCase();
   const isLan =
@@ -202,7 +202,7 @@ function resolveWebDavFileUrl(cfg: WebDavConfig): string {
     /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
     host.endsWith(".local");
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLan)) {
-    throw new Error("公网 WebDAV 仅支持 HTTPS（局域网地址可使用 HTTP）");
+    throw new Error("WebDAV publik hanya mendukung HTTPS (alamat jaringan lokal boleh memakai HTTP)");
   }
   const filename = (cfg.filename || "muse-switcher-sync.musebackup").trim().replace(/^\/+/, "");
   const cleanBase = parsed.toString().replace(/\/+$/, "");
@@ -226,7 +226,7 @@ export async function testWebDavConnection(cfg: WebDavConfig): Promise<WebDavTes
         ok: true,
         remoteUrl,
         fileExists: true,
-        message: "连接成功，云端已存在同步文件",
+        message: "Terhubung, file sinkronisasi sudah ada di cloud",
       };
     }
     if (res.status === 404) {
@@ -234,7 +234,7 @@ export async function testWebDavConnection(cfg: WebDavConfig): Promise<WebDavTes
         ok: true,
         remoteUrl,
         fileExists: false,
-        message: "连接成功，云端尚无备份文件（上传后自动创建）",
+        message: "Terhubung, belum ada file cadangan di cloud (akan dibuat otomatis setelah unggah)",
       };
     }
     if (res.status === 401 || res.status === 403) {
@@ -242,21 +242,21 @@ export async function testWebDavConnection(cfg: WebDavConfig): Promise<WebDavTes
         ok: false,
         remoteUrl,
         fileExists: false,
-        message: `认证失败（HTTP ${res.status}），请检查用户名与应用密码`,
+        message: `Autentikasi gagal (HTTP ${res.status}), periksa nama pengguna dan kata sandi aplikasi`,
       };
     }
     return {
       ok: false,
       remoteUrl,
       fileExists: false,
-      message: `服务器返回 HTTP ${res.status}`,
+      message: `Server mengembalikan HTTP ${res.status}`,
     };
   } catch (err) {
     return {
       ok: false,
       remoteUrl,
       fileExists: false,
-      message: `无法连接 WebDAV：${err instanceof Error ? err.message : String(err)}`,
+      message: `Tidak dapat terhubung ke WebDAV: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }
@@ -278,7 +278,7 @@ export async function pushEncryptedWebDav(
     body,
   });
   if (!res.ok) {
-    throw new Error(`WebDAV 上传失败（HTTP ${res.status}）`);
+    throw new Error(`Unggah WebDAV gagal (HTTP ${res.status})`);
   }
   return {
     remoteUrl,
@@ -298,10 +298,10 @@ export async function pullEncryptedWebDav(
     headers: buildWebDavAuthHeader(cfg),
   });
   if (res.status === 404) {
-    throw new Error("云端尚未找到备份文件，请先在另一端点击加密上传");
+    throw new Error("File cadangan belum ditemukan di cloud, silakan unggah terenkripsi dulu dari perangkat lain");
   }
   if (!res.ok) {
-    throw new Error(`WebDAV 拉取失败（HTTP ${res.status}）`);
+    throw new Error(`Pengambilan WebDAV gagal (HTTP ${res.status})`);
   }
   const raw = await res.text();
   return decryptBackupEnvelope(raw, passphrase);

@@ -364,18 +364,18 @@ function accountQuotaBrief(acc: MobileAccount): { pct: number; label: string; is
     if (basePct >= 99 && q.extraLabel) {
       return {
         pct: q.extraUsedPercent ?? 0,
-        label: `基础满 · 额外 ${q.extraUsedPercent ?? 0}%`,
+        label: `Kuota dasar penuh · Ekstra ${q.extraUsedPercent ?? 0}%`,
         isExtra: true,
       };
     }
     return {
       pct: basePct,
-      label: `${q.planLabel || "基础"} ${basePct}%`,
+      label: `${q.planLabel || "Dasar"} ${basePct}%`,
       isExtra: false,
     };
   }
   const p = acc.quotaPercent ?? 0;
-  return { pct: p, label: acc.quotaText || (acc.quotaPercent != null ? `已用 ${p}%` : "在线"), isExtra: false };
+  return { pct: p, label: acc.quotaText || (acc.quotaPercent != null ? `Terpakai ${p}%` : "Online"), isExtra: false };
 }
 
 function autoResizeTextarea(el: HTMLTextAreaElement): void {
@@ -413,11 +413,11 @@ function buildAccountMessagesHtml(acc: MobileAccount): { html: string; fp: strin
   const body =
     msgs.length === 0
       ? `<div class="empty-state">
-          <div>当前会话暂无消息，直接发一条消息开始吧</div>
-          <button class="btn sm" id="btn-sync-history-empty" style="margin-top:12px">↻ 重新同步历史记录</button>
+          <div>Belum ada pesan di percakapan ini. Kirim pesan untuk memulai.</div>
+          <button class="btn sm" id="btn-sync-history-empty" style="margin-top:12px">↻ Sinkronkan ulang riwayat</button>
         </div>`
       : `<div class="history-top-bar">
-            <button class="history-pill-btn" id="btn-load-earlier">↑ 加载更早历史</button>
+            <button class="history-pill-btn" id="btn-load-earlier">↑ Muat riwayat sebelumnya</button>
           </div>` +
         msgs
           .map((m, idx) => {
@@ -436,7 +436,7 @@ function buildAccountMessagesHtml(acc: MobileAccount): { html: string; fp: strin
                     <span class="msg-mini-av">${acc.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" />` : esc(initials(acc.alias))}</span>
                     <span>${esc(acc.alias)}</span>
                   </div>`
-                : `<div class="msg-sender user-side"><span>我</span></div>`
+                : `<div class="msg-sender user-side"><span>Saya</span></div>`
               : "";
             return `
             <div class="msg-row ${m.role}">
@@ -451,7 +451,7 @@ function buildAccountMessagesHtml(acc: MobileAccount): { html: string; fp: strin
     ? `<div class="msg-row assistant">
         <div class="bubble" style="display:inline-flex;align-items:center;gap:9px;color:var(--text-muted)">
           <span class="typing-dots"><i></i><i></i><i></i></span>
-          <span style="font-size:13.5px">Muse 正在思考回复…</span>
+          <span style="font-size:13.5px">Muse sedang menyusun balasan…</span>
         </div>
       </div>`
     : "";
@@ -464,21 +464,21 @@ function buildGroupMessagesHtml(grp: MobileGroup | undefined): { html: string; f
   const last = msgs[msgs.length - 1];
   const fp = `${grp?.id || ""}|${msgs.length}|${last?.status || ""}|${last?.content.slice(-80) || ""}`;
   if (msgs.length === 0) {
-    return { fp, html: `<div class="empty-state">群聊还没有消息，点下方 @成员 或直接发送</div>` };
+    return { fp, html: `<div class="empty-state">Belum ada pesan di grup. Ketuk @anggota di bawah atau langsung kirim pesan.</div>` };
   }
   const html = msgs
     .map((m) => {
       const isUser = m.role === "user";
       const statusTag =
         m.status === "streaming" || m.status === "pending"
-          ? `<span class="badge working"><span class="pulse-dot"></span>回复中</span>`
+          ? `<span class="badge working"><span class="pulse-dot"></span>Membalas</span>`
           : m.status === "error" || m.status === "needs_auth"
-            ? `<span class="badge err">${m.status === "needs_auth" ? "待授权" : "失败"}</span>`
+            ? `<span class="badge err">${m.status === "needs_auth" ? "Menunggu izin" : "Gagal"}</span>`
             : "";
       return `
         <div class="msg-row ${isUser ? "user" : "assistant"}">
           ${!isUser ? `<div class="msg-sender">${esc(m.senderName)} ${statusTag}</div>` : ""}
-          <div class="bubble">${renderMarkdownLite(m.content || m.error || (m.status === "pending" ? "等待响应…" : ""))}</div>
+          <div class="bubble">${renderMarkdownLite(m.content || m.error || (m.status === "pending" ? "Menunggu respons…" : ""))}</div>
         </div>
       `;
     })
@@ -488,12 +488,12 @@ function buildGroupMessagesHtml(grp: MobileGroup | undefined): { html: string; f
 
 function renderBrandBar(): string {
   const modeTxt = !transport
-    ? "手机互联"
+    ? "Koneksi Ponsel"
     : transportStatus.hostOnline
       ? `${transport.config.mode === "relay" ? "E2EE" : "LAN"}${transportStatus.latencyMs != null ? ` · ${transportStatus.latencyMs}ms` : ""}`
       : transportStatus.error
-        ? "重连中"
-        : "连接中";
+        ? "Menyambung ulang"
+        : "Menyambungkan";
   return `
     <div class="brand-bar">
       <div class="brand-bar-left">
@@ -503,7 +503,7 @@ function renderBrandBar(): string {
       <div class="brand-bar-right">
         ${
           transport
-            ? `<button class="brand-status-pill ${viewMode === "relay_settings" ? "active" : ""}" id="btn-open-relay-settings" title="Relay 手机互联连接设置" aria-label="Relay 连接设置">
+            ? `<button class="brand-status-pill ${viewMode === "relay_settings" ? "active" : ""}" id="btn-open-relay-settings" title="Pengaturan koneksi Relay untuk ponsel" aria-label="Pengaturan koneksi Relay">
                 <span class="conn-dot ${connDotClass()}"></span>
                 <span id="brand-status-text">${esc(modeTxt)}</span>
               </button>`
@@ -512,7 +512,7 @@ function renderBrandBar(): string {
                 <span>${esc(modeTxt)}</span>
               </span>`
         }
-        <a class="brand-gh-link" href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer" title="Muse Hub GitHub" aria-label="GitHub 开源仓库">
+        <a class="brand-gh-link" href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer" title="Muse Hub GitHub" aria-label="Repositori open source GitHub">
           ${GITHUB_SVG}
         </a>
       </div>
@@ -528,23 +528,23 @@ function renderBottomTabBar(): string {
   const isGroups = viewMode === "groups" || viewMode === "group_chat";
   const isAccSettings = viewMode === "account_settings";
   return `
-    <nav class="bottom-tabbar" aria-label="Muse 导航">
+    <nav class="bottom-tabbar" aria-label="Navigasi Muse">
       <button class="tabbar-btn ${isChat ? "active" : ""}" data-nav-tab="account_chat">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span>对话</span>
+        <span>Obrolan</span>
       </button>
       <button class="tabbar-btn ${isSpaces ? "active" : ""}" data-nav-tab="spaces">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
-        <span>空间</span>
+        <span>Ruang</span>
       </button>
       <button class="tabbar-btn ${isGroups ? "active" : ""}" data-nav-tab="groups">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         ${grpCount > 0 ? `<span class="tabbar-badge">${grpCount}</span>` : ""}
-        <span>群聊</span>
+        <span>Grup</span>
       </button>
       <button class="tabbar-btn ${isAccSettings ? "active" : ""}" data-nav-tab="account_settings">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>账号设置</span>
+        <span>Pengaturan akun</span>
       </button>
     </nav>
   `;
@@ -555,21 +555,21 @@ function renderThreadsDrawerSheet(): string {
   const acc = openAccountId ? snapshot?.accounts.find((a) => a.id === openAccountId) : null;
   const tData = openAccountId ? threadsCache.get(openAccountId) : null;
   const threads = tData?.threads ?? [];
-  const newLabel = tData?.newSideChatLabel ? `+ ${tData.newSideChatLabel.replace(/^\+\s*/, "")}` : "+ 新对话";
+  const newLabel = tData?.newSideChatLabel ? `+ ${tData.newSideChatLabel.replace(/^\+\s*/, "")}` : "+ Percakapan baru";
 
   return `
     <div class="switcher-backdrop" id="threads-backdrop"></div>
-    <div class="switcher-sheet" role="dialog" aria-modal="true" aria-label="旁聊列表">
+    <div class="switcher-sheet" role="dialog" aria-modal="true" aria-label="Daftar obrolan samping">
       <div class="sheet-grabber-wrap" id="btn-close-threads">
         <div class="sheet-grabber"></div>
       </div>
       <div class="switcher-panel-head">
         <div class="switcher-panel-title">
-          <span>旁聊 · ${esc(acc?.alias || "Muse")}</span>
+          <span>Obrolan samping · ${esc(acc?.alias || "Muse")}</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center">
           <button class="btn sm" id="btn-drawer-new-chat" data-new-side-label="${esc(tData?.newSideChatLabel || "")}">${esc(newLabel)}</button>
-          <button class="icon-btn" id="btn-drawer-refresh-threads" style="width:30px;height:30px" title="刷新旁聊列表" aria-label="刷新旁聊">
+          <button class="icon-btn" id="btn-drawer-refresh-threads" style="width:30px;height:30px" title="Segarkan daftar obrolan samping" aria-label="Segarkan obrolan samping">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -577,10 +577,10 @@ function renderThreadsDrawerSheet(): string {
       <div class="switcher-list">
         ${
           threadsLoading && threads.length === 0
-            ? `<div class="empty-state" style="padding:24px 12px">正在从电脑端同步旁聊列表…</div>`
+            ? `<div class="empty-state" style="padding:24px 12px">Menyinkronkan daftar obrolan samping dari komputer…</div>`
             : threads.length === 0
               ? `<div class="empty-state" style="padding:20px 12px">
-                  <div>当前账号暂无旁聊，点右上角可新建或刷新</div>
+                  <div>Akun ini belum punya obrolan samping. Ketuk pojok kanan atas untuk membuat baru atau menyegarkan.</div>
                 </div>`
               : threads
                   .map(
@@ -610,9 +610,9 @@ function renderThreadsDrawerSheet(): string {
         }
       </div>
       <div class="switcher-foot">
-        <button class="sw-foot-btn" id="btn-drawer-go-main">💬 主聊天</button>
-        <button class="sw-foot-btn" id="btn-drawer-go-spaces">🗂️ 空间</button>
-        <button class="sw-foot-btn" id="btn-drawer-go-acc-settings">⚙️ 账号设置</button>
+        <button class="sw-foot-btn" id="btn-drawer-go-main">💬 Obrolan utama</button>
+        <button class="sw-foot-btn" id="btn-drawer-go-spaces">🗂️ Ruang</button>
+        <button class="sw-foot-btn" id="btn-drawer-go-acc-settings">⚙️ Pengaturan akun</button>
       </div>
     </div>
   `;
@@ -626,26 +626,26 @@ function renderPairingScreen(): string {
         <div class="header-left">
           <div class="avatar sm" style="background:transparent"><img src="./icon-192.png" alt="Muse Hub" /></div>
           <div>
-            <div class="header-title">手机互联 · 配对电脑</div>
-            <div class="header-sub">通过一个移动端管理电脑上的全部 Muse 账号</div>
+            <div class="header-title">Koneksi Ponsel · Pasangkan Komputer</div>
+            <div class="header-sub">Kelola semua akun Muse di komputermu dari satu perangkat seluler</div>
           </div>
         </div>
       </div>
     </header>
     <main class="main-scroll">
       <div class="card">
-        <h2>扫码或粘贴配对链接</h2>
-        <p>在电脑端 Muse Hub 打开顶栏「手机互联」开启服务，直接用手机相机扫描二维码即可自动连接；也可以复制配对链接粘贴在下方：</p>
+        <h2>Pindai kode atau tempel tautan pemasangan</h2>
+        <p>Di Muse Hub pada komputer, buka “Koneksi Ponsel” di bilah atas untuk mengaktifkan layanan, lalu pindai kode QR dengan kamera ponsel untuk terhubung otomatis. Kamu juga bisa menyalin tautan pemasangan dan menempelkannya di bawah:</p>
         <div class="field">
-          <label for="pair-url-input">完整配对链接（请从电脑端点「复制配对链接」）</label>
-          <textarea id="pair-url-input" rows="3" autocapitalize="none" autocorrect="off" placeholder="粘贴电脑端复制的完整链接（必须包含 #pair=... 或 #relay=...&room=...&key=...）"></textarea>
+          <label for="pair-url-input">Tautan pemasangan lengkap (klik “Salin tautan pemasangan” di komputer)</label>
+          <textarea id="pair-url-input" rows="3" autocapitalize="none" autocorrect="off" placeholder="Tempel tautan lengkap yang disalin dari komputer (harus berisi #pair=... atau #relay=...&room=...&key=...)"></textarea>
         </div>
-        <button id="btn-pair-submit" class="btn primary" style="width:100%">连接电脑端</button>
+        <button id="btn-pair-submit" class="btn primary" style="width:100%">Hubungkan ke komputer</button>
       </div>
       <div class="card">
-        <h2>提示</h2>
-        <p>• <strong>局域网 / Tailscale 直连</strong>：手机和电脑在同一 Wi-Fi（或 Tailscale）下零配置直连。</p>
-        <p style="margin-bottom:0">• <strong>出门 4G/5G 远程连接</strong>：可在电脑端配置免费的 Cloudflare Worker 中继地址，所有对话经 AES-256-GCM 端到端加密传输。</p>
+        <h2>Catatan</h2>
+        <p>• <strong>Koneksi langsung LAN / Tailscale</strong>: Ponsel dan komputer terhubung langsung tanpa konfigurasi selama berada di Wi-Fi yang sama (atau Tailscale).</p>
+        <p style="margin-bottom:0">• <strong>Koneksi jarak jauh 4G/5G saat di luar</strong>: Kamu dapat mengatur alamat relay Cloudflare Worker gratis di komputer; semua obrolan dikirim dengan enkripsi ujung-ke-ujung AES-256-GCM.</p>
       </div>
     </main>
   `;
@@ -657,16 +657,16 @@ function renderAccountSwitcherSheet(): string {
 
   return `
     <div class="switcher-backdrop" id="switcher-backdrop"></div>
-    <div class="switcher-sheet" role="dialog" aria-modal="true" aria-label="切换 Muse 账号">
+    <div class="switcher-sheet" role="dialog" aria-modal="true" aria-label="Ganti akun Muse">
       <div class="sheet-grabber-wrap" id="btn-close-sheet">
         <div class="sheet-grabber"></div>
       </div>
       <div class="switcher-panel-head">
         <div class="switcher-panel-title">
           <span class="conn-dot ${connDotClass()}"></span>
-          <span>切换 Muse 账号 (${sorted.length})</span>
+          <span>Ganti akun Muse (${sorted.length})</span>
         </div>
-        <button class="icon-btn" id="btn-sw-refresh" style="width:30px;height:30px" title="同步状态与额度" aria-label="同步状态">
+        <button class="icon-btn" id="btn-sw-refresh" style="width:30px;height:30px" title="Sinkronkan status & kuota" aria-label="Sinkronkan status">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         </button>
       </div>
@@ -695,16 +695,16 @@ function renderAccountSwitcherSheet(): string {
       <div class="switcher-list">
         ${
           sorted.length === 0
-            ? `<div class="empty-state" style="padding:20px 10px">暂无账号，请先在电脑端添加</div>`
+            ? `<div class="empty-state" style="padding:20px 10px">Belum ada akun. Tambahkan dulu di komputer.</div>`
             : sorted
                 .map((acc) => {
                   const isCur = viewMode === "account_chat" && openAccountId === acc.id;
                   const qb = accountQuotaBrief(acc);
                   const statusLabel =
                     acc.botState === "needs_auth"
-                      ? `<span class="badge warn">待授权</span>`
+                      ? `<span class="badge warn">Menunggu izin</span>`
                       : acc.botState === "working"
-                        ? `<span class="badge working"><span class="pulse-dot"></span>工作中</span>`
+                        ? `<span class="badge working"><span class="pulse-dot"></span>Sedang bekerja</span>`
                         : "";
                   return `
                     <button class="switcher-item ${isCur ? "active" : ""}" data-switch-account="${esc(acc.id)}">
@@ -730,9 +730,9 @@ function renderAccountSwitcherSheet(): string {
         }
       </div>
       <div class="switcher-foot">
-        <button class="sw-foot-btn" id="btn-sw-best">⚡ 最充裕</button>
-        <button class="sw-foot-btn ${viewMode === "account_settings" ? "active" : ""}" id="btn-sw-acc-settings">⚙️ 账号设置</button>
-        <button class="sw-foot-btn ${viewMode === "relay_settings" ? "active" : ""}" id="btn-sw-relay-conn">🔗 Relay 连接</button>
+        <button class="sw-foot-btn" id="btn-sw-best">⚡ Paling lega</button>
+        <button class="sw-foot-btn ${viewMode === "account_settings" ? "active" : ""}" id="btn-sw-acc-settings">⚙️ Pengaturan akun</button>
+        <button class="sw-foot-btn ${viewMode === "relay_settings" ? "active" : ""}" id="btn-sw-relay-conn">🔗 Koneksi Relay</button>
       </div>
     </div>
   `;
@@ -744,7 +744,7 @@ function renderComposerAccountBtn(): string {
   const hasAnyNeedsAuth = sorted.some((a) => a.botState === "needs_auth");
   const count = sorted.length;
   return `
-    <button class="composer-av-btn" data-open-switcher="1" aria-expanded="${switcherOpen ? "true" : "false"}" aria-label="切换 Muse 账号">
+    <button class="composer-av-btn" data-open-switcher="1" aria-expanded="${switcherOpen ? "true" : "false"}" aria-label="Ganti akun Muse">
       <div class="composer-av-circle">
         ${activeAcc?.avatarUrl ? `<img src="${esc(activeAcc.avatarUrl)}" alt="" />` : esc(initials(activeAcc?.alias || "M"))}
       </div>
@@ -769,19 +769,19 @@ function renderAccountChatScreen(accountId: string | null): string {
           <div class="header-left">
             <span class="conn-dot ${connDotClass()}"></span>
             <div>
-              <div class="header-title">正在同步账号</div>
-              <div class="header-sub">${esc(transportStatus.error || "正在连接电脑端…")}</div>
+              <div class="header-title">Menyinkronkan akun</div>
+              <div class="header-sub">${esc(transportStatus.error || "Menyambungkan ke komputer…")}</div>
             </div>
           </div>
           <div class="header-actions">
-            <button class="icon-btn" id="btn-refresh-snapshot" aria-label="刷新">
+            <button class="icon-btn" id="btn-refresh-snapshot" aria-label="Segarkan">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             </button>
           </div>
         </div>
       </header>
       <main class="main-scroll">
-        <div class="empty-state">${snapshot ? "电脑端还没有添加 Muse 账号" : "正在连接电脑端 Muse Hub…"}</div>
+        <div class="empty-state">${snapshot ? "Belum ada akun Muse yang ditambahkan di komputer" : "Menyambungkan ke Muse Hub di komputer…"}</div>
       </main>
       ${renderBottomTabBar()}
       ${renderAccountSwitcherSheet()}
@@ -795,7 +795,7 @@ function renderAccountChatScreen(accountId: string | null): string {
   const tData = threadsCache.get(acc.id);
   const hasUnreadThread = Boolean(tData?.threads?.some((t) => t.unread));
   const subText = built.isWorking
-    ? "Muse 正在回复…"
+    ? "Muse sedang membalas…"
     : transportStatus.error
       ? transportStatus.error
       : qb.label;
@@ -804,11 +804,11 @@ function renderAccountChatScreen(accountId: string | null): string {
     <header class="app-header">
       ${renderBrandBar()}
       <div class="header-main-row">
-        <button class="icon-btn hamburger-btn" id="btn-open-threads" title="旁聊与会话列表" aria-label="旁聊列表">
+        <button class="icon-btn hamburger-btn" id="btn-open-threads" title="Daftar obrolan samping & percakapan" aria-label="Daftar obrolan samping">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="16" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           ${hasUnreadThread ? `<span class="unread-dot"></span>` : ""}
         </button>
-        <button class="header-account-btn" data-open-switcher="1" aria-label="切换 Muse 账号">
+        <button class="header-account-btn" data-open-switcher="1" aria-label="Ganti akun Muse">
           <div class="sw-av-wrap">
             <div class="avatar sm">${acc.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" />` : esc(initials(acc.alias))}</div>
             <span class="sw-status-dot ${accountDotClass(acc)}"></span>
@@ -822,11 +822,11 @@ function renderAccountChatScreen(accountId: string | null): string {
           </div>
         </button>
         <div class="header-actions">
-          <button class="btn sm" id="btn-handoff-chat" title="带上下文切到最充裕号继续聊">↪ 续聊</button>
-          <button class="icon-btn" id="btn-new-chat" title="新对话" aria-label="新对话">
+          <button class="btn sm" id="btn-handoff-chat" title="Beralih ke akun paling lega dengan konteks untuk melanjutkan obrolan">↪ Lanjutkan</button>
+          <button class="icon-btn" id="btn-new-chat" title="Percakapan baru" aria-label="Percakapan baru">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
-          <button class="icon-btn" id="btn-refresh-chat" title="刷新消息" aria-label="刷新消息">
+          <button class="icon-btn" id="btn-refresh-chat" title="Segarkan pesan" aria-label="Segarkan pesan">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -836,8 +836,8 @@ function renderAccountChatScreen(accountId: string | null): string {
       ${
         built.needsApproval
           ? `<div class="approval-banner">
-              <span>⚠️ 该账号有待确认的工具授权</span>
-              <button class="btn sm primary" id="btn-approve-pending">一键允许</button>
+              <span>⚠️ Akun ini memiliki izin alat yang menunggu konfirmasi</span>
+              <button class="btn sm primary" id="btn-approve-pending">Izinkan</button>
             </div>`
           : ""
       }
@@ -857,13 +857,13 @@ function renderAccountChatScreen(accountId: string | null): string {
       <div class="composer-pill">
         ${
           quickPrompts.length
-            ? `<button class="composer-inline-btn ${quickPromptsOpen ? "active" : ""}" id="btn-toggle-prompts" title="快捷指令" aria-label="快捷指令">
+            ? `<button class="composer-inline-btn ${quickPromptsOpen ? "active" : ""}" id="btn-toggle-prompts" title="Perintah cepat" aria-label="Perintah cepat">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
               </button>`
             : ""
         }
-        <textarea id="chat-input" class="composer-input" rows="1" enterkeyhint="send" placeholder="给 ${esc(acc.alias)} 发消息…"></textarea>
-        <button id="btn-send-chat" class="send-btn" ${sending ? "disabled" : ""} aria-label="发送">
+        <textarea id="chat-input" class="composer-input" rows="1" enterkeyhint="send" placeholder="Kirim pesan ke ${esc(acc.alias)}…"></textarea>
+        <button id="btn-send-chat" class="send-btn" ${sending ? "disabled" : ""} aria-label="Kirim">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
         </button>
       </div>
@@ -991,24 +991,24 @@ function renderSpacesScreen(): string {
       <header class="app-header">
         ${renderBrandBar()}
         <div class="header-main-row">
-          <button class="header-account-btn" data-open-switcher="1" aria-label="切换 Muse 账号">
+          <button class="header-account-btn" data-open-switcher="1" aria-label="Ganti akun Muse">
             <div class="sw-av-wrap">
               <div class="avatar sm">${acc?.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" />` : esc(initials(acc?.alias || "M"))}</div>
               ${acc ? `<span class="sw-status-dot ${accountDotClass(acc)}"></span>` : ""}
             </div>
             <div style="min-width:0;text-align:left">
               <div class="header-title-row">
-                <span class="header-title">空间 · ${esc(acc?.alias || "Muse")}</span>
+                <span class="header-title">Ruang · ${esc(acc?.alias || "Muse")}</span>
                 <svg class="header-chevron ${switcherOpen ? "open" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
               </div>
-              <div class="header-sub">Muse 手机网页同步 · 点按与滑动直控</div>
+              <div class="header-sub">Sinkronisasi web seluler Muse · kendali langsung dengan ketukan & geseran</div>
             </div>
           </button>
           <div class="header-actions">
-            <button class="icon-btn" id="btn-mirror-back" title="返回上一页" aria-label="返回">
+            <button class="icon-btn" id="btn-mirror-back" title="Kembali ke halaman sebelumnya" aria-label="Kembali">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
-            <button class="icon-btn" id="btn-mirror-refresh" title="刷新画面" aria-label="刷新画面">
+            <button class="icon-btn" id="btn-mirror-refresh" title="Segarkan tampilan" aria-label="Segarkan tampilan">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             </button>
           </div>
@@ -1018,11 +1018,11 @@ function renderSpacesScreen(): string {
         ${
           hasImg
             ? `<div id="mobile-mirror-stage" style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none">
-                <img id="mobile-mirror-img" src="${mirror!.snapshotDataUrl}" alt="Muse 空间" draggable="false" style="max-width:100%;max-height:100%;width:auto;height:auto;display:block;pointer-events:none;background:#fff" />
+                <img id="mobile-mirror-img" src="${mirror!.snapshotDataUrl}" alt="Ruang Muse" draggable="false" style="max-width:100%;max-height:100%;width:auto;height:auto;display:block;pointer-events:none;background:#fff" />
               </div>`
             : `<div class="empty-state" style="padding:36px 20px">
-                <div style="font-size:14px;font-weight:600;margin-bottom:6px">正在加载 ${esc(acc?.alias || "Muse")} 手机空间…</div>
-                <div style="font-size:12px;color:var(--text-muted)">首次打开会同步该账号的 Muse 手机网页，约需 2–3 秒</div>
+                <div style="font-size:14px;font-weight:600;margin-bottom:6px">Memuat ruang seluler ${esc(acc?.alias || "Muse")}…</div>
+                <div style="font-size:12px;color:var(--text-muted)">Saat pertama dibuka, web seluler Muse untuk akun ini akan disinkronkan; perlu sekitar 2–3 detik</div>
               </div>`
         }
         <div id="mobile-mirror-busy" class="space-mirror-progress" style="display:${mobileMirrorBusy ? "block" : "none"}">
@@ -1047,7 +1047,7 @@ function renderSpacesScreen(): string {
     const hasHtml = rawHtml.length >= 40 && (visLen >= 10 || hasVisualHtml || Boolean(sp.spaceIsFullDoc));
     const hasSnapshot = Boolean(sp.snapshotDataUrl);
     const diagText = sp.diag
-      ? `来源: ${sp.diag.source || "main"} · 子帧: ${sp.diag.childFrames ?? 0}/${sp.diag.iframeCount ?? 0}`
+      ? `Sumber: ${sp.diag.source || "main"} · Subframe: ${sp.diag.childFrames ?? 0}/${sp.diag.iframeCount ?? 0}`
       : "";
 
     return `
@@ -1055,17 +1055,17 @@ function renderSpacesScreen(): string {
         ${renderBrandBar()}
         <div class="header-main-row">
           <div class="header-left">
-            <button class="icon-btn" id="btn-back-spaces-list" aria-label="返回空间列表">
+            <button class="icon-btn" id="btn-back-spaces-list" aria-label="Kembali ke daftar ruang">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
             <div style="min-width:0">
               <div class="header-title">${esc(sp.title)}</div>
-              <div class="header-sub">${esc(acc?.alias || "Muse")} · 空间</div>
+              <div class="header-sub">${esc(acc?.alias || "Muse")} · Ruang</div>
             </div>
           </div>
           <div class="header-actions">
-            ${sp.hasComposer || msgs.length > 0 ? `<button class="btn sm primary" id="btn-space-open-chat">💬 对话</button>` : ""}
-            <button class="icon-btn" id="btn-refresh-space-detail" title="刷新空间" aria-label="刷新空间">
+            ${sp.hasComposer || msgs.length > 0 ? `<button class="btn sm primary" id="btn-space-open-chat">💬 Obrolan</button>` : ""}
+            <button class="icon-btn" id="btn-refresh-space-detail" title="Segarkan ruang" aria-label="Segarkan ruang">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             </button>
           </div>
@@ -1077,7 +1077,7 @@ function renderSpacesScreen(): string {
               <iframe id="space-live-iframe" class="space-full-iframe" sandbox="allow-scripts"></iframe>
               ${
                 spaceInteracting || sectionLoading
-                  ? `<div class="space-mirror-busy"><span class="space-mirror-busy-pill">正在同步空间…</span></div>`
+                  ? `<div class="space-mirror-busy"><span class="space-mirror-busy-pill">Menyinkronkan ruang…</span></div>`
                   : ""
               }
             </div>`
@@ -1088,7 +1088,7 @@ function renderSpacesScreen(): string {
                 </div>
                 ${
                   spaceInteracting || sectionLoading
-                    ? `<div class="space-mirror-busy"><span class="space-mirror-busy-pill">正在同步空间…</span></div>`
+                    ? `<div class="space-mirror-busy"><span class="space-mirror-busy-pill">Menyinkronkan ruang…</span></div>`
                     : ""
                 }
               </div>`
@@ -1136,11 +1136,11 @@ function renderSpacesScreen(): string {
                 }
                 <div class="card">
                   <h2>${esc(sp.title)}</h2>
-                  <p style="margin-bottom:10px">空间内容正在电脑端加载，点击下方重新同步，或先在电脑端打开该空间。</p>
+                  <p style="margin-bottom:10px">Konten ruang sedang dimuat di komputer. Ketuk sinkronkan ulang di bawah, atau buka ruang ini di komputer terlebih dahulu.</p>
                   ${diagText ? `<p style="font-size:11px;color:var(--text-muted);margin-bottom:10px">${esc(diagText)}</p>` : ""}
                   <div style="display:flex;gap:8px">
-                    <button class="btn primary sm" id="btn-refresh-space-empty" style="flex:1">↻ 重新同步</button>
-                    <button class="btn sm" id="btn-spaces-focus-desktop" style="flex:1">🖥️ 电脑端显示</button>
+                    <button class="btn primary sm" id="btn-refresh-space-empty" style="flex:1">↻ Sinkronkan ulang</button>
+                    <button class="btn sm" id="btn-spaces-focus-desktop" style="flex:1">🖥️ Tampilkan di komputer</button>
                   </div>
                 </div>
               </main>`
@@ -1177,22 +1177,22 @@ function renderSpacesScreen(): string {
     <header class="app-header">
       ${renderBrandBar()}
       <div class="header-main-row">
-        <button class="header-account-btn" data-open-switcher="1" aria-label="切换 Muse 账号">
+        <button class="header-account-btn" data-open-switcher="1" aria-label="Ganti akun Muse">
           <div class="sw-av-wrap">
             <div class="avatar sm">${acc?.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" />` : esc(initials(acc?.alias || "M"))}</div>
             ${acc ? `<span class="sw-status-dot ${accountDotClass(acc)}"></span>` : ""}
           </div>
           <div style="min-width:0;text-align:left">
             <div class="header-title-row">
-              <span class="header-title">空间 · ${esc(acc?.alias || "Muse")}</span>
+              <span class="header-title">Ruang · ${esc(acc?.alias || "Muse")}</span>
               <svg class="header-chevron ${switcherOpen ? "open" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
-            <div class="header-sub">${spaces.length > 0 ? `共 ${spaces.length} 个空间 · 点击同步网页` : "同步当前账号的 Muse 空间"}</div>
+            <div class="header-sub">${spaces.length > 0 ? `${spaces.length} ruang · Ketuk untuk menyinkronkan halaman web` : "Sinkronkan ruang Muse akun ini"}</div>
           </div>
         </button>
         <div class="header-actions">
-          ${newSpaceLabel ? `<button class="btn sm" id="btn-new-space" data-new-space-label="${esc(newSpaceLabel)}">+ 新建</button>` : ""}
-          <button class="icon-btn" id="btn-refresh-spaces" title="刷新空间列表" aria-label="刷新空间">
+          ${newSpaceLabel ? `<button class="btn sm" id="btn-new-space" data-new-space-label="${esc(newSpaceLabel)}">+ Buat baru</button>` : ""}
+          <button class="icon-btn" id="btn-refresh-spaces" title="Segarkan daftar ruang" aria-label="Segarkan ruang">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -1227,14 +1227,14 @@ function renderSpacesScreen(): string {
                   .join("")}
               </div>`
             : `<div class="card">
-                <h2>${esc(acc?.alias || "当前账号")} · 空间</h2>
-                <p>暂未扫描到左侧空间列表，你可以重新同步，或直接查看电脑端当前打开的网页实景。</p>
+                <h2>${esc(acc?.alias || "Akun ini")} · Ruang</h2>
+                <p>Daftar ruang di sisi kiri belum terdeteksi. Kamu bisa menyinkronkan ulang, atau langsung melihat tampilan halaman web yang sedang terbuka di komputer.</p>
                 <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-                  <button class="btn primary sm" id="btn-spaces-reload" style="flex:1">↻ 重新同步列表</button>
-                  <button class="btn sm" id="btn-spaces-live-current" style="flex:1">🖥️ 看当前网页实景</button>
+                  <button class="btn primary sm" id="btn-spaces-reload" style="flex:1">↻ Sinkronkan ulang daftar</button>
+                  <button class="btn sm" id="btn-spaces-live-current" style="flex:1">🖥️ Lihat halaman web saat ini</button>
                 </div>
                 <div style="margin-top:8px">
-                  <button class="btn sm" id="btn-spaces-focus-desktop" style="width:100%">在电脑端切到该账号前台</button>
+                  <button class="btn sm" id="btn-spaces-focus-desktop" style="width:100%">Tampilkan akun ini di latar depan komputer</button>
                 </div>
               </div>`
       }
@@ -1252,12 +1252,12 @@ function renderGroupsScreen(): string {
       <div class="header-main-row">
         <div class="header-left">
           <div>
-            <div class="header-title">多账号群聊</div>
-            <div class="header-sub">支持 @成员 与 @Muse 自动选号</div>
+            <div class="header-title">Obrolan grup multi-akun</div>
+            <div class="header-sub">Mendukung @anggota dan @Muse untuk memilih akun otomatis</div>
           </div>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="btn-refresh-snapshot" aria-label="刷新">
+          <button class="icon-btn" id="btn-refresh-snapshot" aria-label="Segarkan">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -1266,20 +1266,20 @@ function renderGroupsScreen(): string {
     <main class="main-scroll">
       ${
         groups.length === 0
-          ? `<div class="empty-state">电脑端还没有创建群聊，可在电脑端「群聊室」新建</div>`
+          ? `<div class="empty-state">Belum ada obrolan grup yang dibuat di komputer. Buat baru lewat “Ruang Obrolan Grup” di komputer.</div>`
           : `<div class="section-list">
               ${groups
                 .map(
                   (g) => `
                   <article class="group-card" data-open-group="${esc(g.id)}">
                     <div class="acc-top">
-                      <div class="avatar" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)">群</div>
+                      <div class="avatar" style="background:linear-gradient(135deg,#6366f1,#8b5cf6)">Grup</div>
                       <div class="acc-meta">
                         <div class="acc-name-row">
                           <span class="acc-name">${esc(g.name)}</span>
-                          <span class="badge">${g.members.length} 成员</span>
+                          <span class="badge">${g.members.length} anggota</span>
                         </div>
-                        <div class="acc-email">${esc(g.lastPreview || `${g.messageCount} 条消息`)}</div>
+                        <div class="acc-email">${esc(g.lastPreview || `${g.messageCount} pesan`)}</div>
                       </div>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                     </div>
@@ -1306,16 +1306,16 @@ function renderGroupChatScreen(groupId: string): string {
       ${renderBrandBar()}
       <div class="header-main-row">
         <div class="header-left">
-          <button class="icon-btn" id="btn-back-groups" aria-label="返回群聊列表">
+          <button class="icon-btn" id="btn-back-groups" aria-label="Kembali ke daftar obrolan grup">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
           <div style="min-width:0">
-            <div class="header-title">${esc(grp?.name || "群聊")}</div>
-            <div class="header-sub">${members.length} 位成员 · ${esc(grp?.workflowMode || "parallel")}</div>
+            <div class="header-title">${esc(grp?.name || "Obrolan grup")}</div>
+            <div class="header-sub">${members.length} anggota · ${esc(grp?.workflowMode || "parallel")}</div>
           </div>
         </div>
         <div class="header-actions">
-          <button class="icon-btn" id="btn-refresh-group" aria-label="刷新群聊">
+          <button class="icon-btn" id="btn-refresh-group" aria-label="Segarkan obrolan grup">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -1323,14 +1323,14 @@ function renderGroupChatScreen(groupId: string): string {
     </header>
     <div class="chat-messages" id="chat-messages-scroll">${built.html}</div>
     <div class="quick-chips">
-      <button class="chip" data-mention="@Muse ">@Muse 自动选号</button>
+      <button class="chip" data-mention="@Muse ">@Muse pilih akun otomatis</button>
       ${members.map((m) => `<button class="chip" data-mention="@${esc(m.name)} ">@${esc(m.name)}</button>`).join("")}
     </div>
     <div class="composer-bar">
       ${renderComposerAccountBtn()}
       <div class="composer-pill">
-        <textarea id="group-input" class="composer-input" rows="1" enterkeyhint="send" placeholder="在群里发言，可 @成员 或 @Muse…"></textarea>
-        <button id="btn-send-group" class="send-btn" ${sending ? "disabled" : ""} aria-label="发送">
+        <textarea id="group-input" class="composer-input" rows="1" enterkeyhint="send" placeholder="Tulis pesan di grup, bisa @anggota atau @Muse…"></textarea>
+        <button id="btn-send-group" class="send-btn" ${sending ? "disabled" : ""} aria-label="Kirim">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
         </button>
       </div>
@@ -1353,21 +1353,21 @@ function renderAccountSettingsScreen(): string {
     <header class="app-header">
       ${renderBrandBar()}
       <div class="header-main-row">
-        <button class="header-account-btn" data-open-switcher="1" aria-label="切换 Muse 账号">
+        <button class="header-account-btn" data-open-switcher="1" aria-label="Ganti akun Muse">
           <div class="sw-av-wrap">
             <div class="avatar sm">${acc?.avatarUrl ? `<img src="${esc(acc.avatarUrl)}" alt="" />` : esc(initials(acc?.alias || "M"))}</div>
             ${acc ? `<span class="sw-status-dot ${accountDotClass(acc)}"></span>` : ""}
           </div>
           <div style="min-width:0;text-align:left">
             <div class="header-title-row">
-              <span class="header-title">${esc(acc?.alias || "Muse")} · 账号设置</span>
+              <span class="header-title">${esc(acc?.alias || "Muse")} · Pengaturan akun</span>
               <svg class="header-chevron ${switcherOpen ? "open" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
-            <div class="header-sub">${esc(acc?.email || "单账号 Muse 网页设置与额度同步")}</div>
+            <div class="header-sub">${esc(acc?.email || "Pengaturan web Muse & sinkronisasi kuota per akun")}</div>
           </div>
         </button>
         <div class="header-actions">
-          <button class="icon-btn" id="btn-set-open-muse-settings" title="重新同步 Muse 设置" aria-label="同步设置">
+          <button class="icon-btn" id="btn-set-open-muse-settings" title="Sinkronkan ulang pengaturan Muse" aria-label="Sinkronkan pengaturan">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
         </div>
@@ -1377,23 +1377,23 @@ function renderAccountSettingsScreen(): string {
       ${
         acc
           ? `<div class="card">
-              <h2>${esc(acc.alias)} · 额度与快捷控制</h2>
-              ${acc.email ? `<div class="kv-row"><span>绑定邮箱</span><span>${esc(acc.email)}</span></div>` : ""}
-              <div class="kv-row"><span>${esc(q?.planLabel || "基础额度")}</span><span>${esc(q?.planValue || qb?.label || "-")}</span></div>
-              ${q?.planSubtext ? `<div class="kv-row"><span>重置时间</span><span>${esc(q.planSubtext)}</span></div>` : ""}
+              <h2>${esc(acc.alias)} · Kuota & kontrol cepat</h2>
+              ${acc.email ? `<div class="kv-row"><span>Email terhubung</span><span>${esc(acc.email)}</span></div>` : ""}
+              <div class="kv-row"><span>${esc(q?.planLabel || "Kuota dasar")}</span><span>${esc(q?.planValue || qb?.label || "-")}</span></div>
+              ${q?.planSubtext ? `<div class="kv-row"><span>Waktu reset</span><span>${esc(q.planSubtext)}</span></div>` : ""}
               ${q?.extraLabel ? `<div class="kv-row"><span>${esc(q.extraLabel)}</span><span>${esc(q.extraValue || `${q.extraUsedPercent ?? 0}%`)}</span></div>` : ""}
               <div class="settings-quick-grid">
-                <button class="settings-quick-btn" id="btn-set-refresh-quota">⚡ 同步额度</button>
-                <button class="settings-quick-btn" id="btn-set-reload-web">🔄 刷新网页</button>
-                <button class="settings-quick-btn" id="btn-set-focus-desktop">🖥️ 电脑端显示</button>
-                <button class="settings-quick-btn" id="btn-set-go-chat">💬 返回对话</button>
+                <button class="settings-quick-btn" id="btn-set-refresh-quota">⚡ Sinkronkan kuota</button>
+                <button class="settings-quick-btn" id="btn-set-reload-web">🔄 Muat ulang halaman web</button>
+                <button class="settings-quick-btn" id="btn-set-focus-desktop">🖥️ Tampilkan di komputer</button>
+                <button class="settings-quick-btn" id="btn-set-go-chat">💬 Kembali ke obrolan</button>
               </div>
             </div>`
           : ""
       }
       <div class="card">
-        <h2>${esc(acc?.alias || "当前账号")} · Muse 网页设置</h2>
-        <p>${esc(webSettings?.url ? webSettings.url.replace(/^https?:\/\//, "") : "正在从电脑端同步该账号的 Muse 网页设置…")}</p>
+        <h2>${esc(acc?.alias || "Akun ini")} · Pengaturan web Muse</h2>
+        <p>${esc(webSettings?.url ? webSettings.url.replace(/^https?:\/\//, "") : "Menyinkronkan pengaturan web Muse akun ini dari komputer…")}</p>
         ${
           tabs.length > 0
             ? `<div class="sub-tabs">
@@ -1435,7 +1435,7 @@ function renderAccountSettingsScreen(): string {
                       </div>
                       ${
                         it.isToggle
-                          ? `<span class="badge ${it.checked ? "ok" : ""}">${it.checked ? "已开启" : "已关闭"}</span>`
+                          ? `<span class="badge ${it.checked ? "ok" : ""}">${it.checked ? "Aktif" : "Nonaktif"}</span>`
                           : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>`
                       }
                     </button>
@@ -1445,7 +1445,7 @@ function renderAccountSettingsScreen(): string {
                 </div>`
               : webSettings?.summaryText
                 ? `<div class="summary-pre">${esc(webSettings.summaryText)}</div>`
-                : `<p style="margin-bottom:0">暂未读取到该账号的网页设置项，请点右上角 ↻ 重试或点上方「电脑端显示」直接查看。</p>`
+                : `<p style="margin-bottom:0">Item pengaturan web akun ini belum terbaca. Ketuk ↻ di pojok kanan atas untuk mencoba lagi, atau ketuk “Tampilkan di komputer” di atas untuk melihatnya langsung.</p>`
         }
       </div>
     </main>
@@ -1461,33 +1461,33 @@ function renderRelaySettingsScreen(): string {
       ${renderBrandBar()}
       <div class="header-main-row">
         <div class="header-left">
-          <button class="icon-btn" id="btn-back-from-relay" aria-label="返回">
+          <button class="icon-btn" id="btn-back-from-relay" aria-label="Kembali">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
           <div>
-            <div class="header-title">Muse Relay 互联设置</div>
-            <div class="header-sub">${transportStatus.hostOnline ? "电脑端在线" : transportStatus.error || "等待连接"}</div>
+            <div class="header-title">Pengaturan Koneksi Relay Muse</div>
+            <div class="header-sub">${transportStatus.hostOnline ? "Komputer online" : transportStatus.error || "Menunggu koneksi"}</div>
           </div>
         </div>
       </div>
     </header>
     <main class="main-scroll">
       <div class="card">
-        <h2>手机互联连接状态</h2>
-        <div class="kv-row"><span>连接方式</span><span>${cfg?.mode === "relay" ? "公网端到端加密 Relay" : "局域网 / Tailscale 直连"}</span></div>
-        <div class="kv-row"><span>目标地址</span><span>${esc(cfg?.mode === "relay" ? cfg.relayUrl : cfg?.hostUrl || "-")}</span></div>
-        <div class="kv-row"><span>电脑端主机</span><span>${esc(snapshot?.hostName || "-")} (${esc(snapshot?.platform || "-")})</span></div>
-        <div class="kv-row"><span>桌面端版本</span><span>${snapshot?.appVersion ? `v${esc(snapshot.appVersion)}` : "-"}</span></div>
-        <div class="kv-row"><span>往返延迟</span><span>${transportStatus.latencyMs != null ? `${transportStatus.latencyMs} ms` : "-"}</span></div>
+        <h2>Status koneksi ponsel</h2>
+        <div class="kv-row"><span>Cara koneksi</span><span>${cfg?.mode === "relay" ? "Relay publik terenkripsi ujung-ke-ujung" : "Koneksi langsung LAN / Tailscale"}</span></div>
+        <div class="kv-row"><span>Alamat tujuan</span><span>${esc(cfg?.mode === "relay" ? cfg.relayUrl : cfg?.hostUrl || "-")}</span></div>
+        <div class="kv-row"><span>Host komputer</span><span>${esc(snapshot?.hostName || "-")} (${esc(snapshot?.platform || "-")})</span></div>
+        <div class="kv-row"><span>Versi desktop</span><span>${snapshot?.appVersion ? `v${esc(snapshot.appVersion)}` : "-"}</span></div>
+        <div class="kv-row"><span>Latensi (pulang-pergi)</span><span>${transportStatus.latencyMs != null ? `${transportStatus.latencyMs} ms` : "-"}</span></div>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
-          <button id="btn-copy-pair-url" class="btn" style="flex:1">复制配对链接</button>
-          <button id="btn-reconnect" class="btn primary" style="flex:1">重新连接</button>
-          <button id="btn-unpair" class="btn danger" style="flex:1">解除配对</button>
+          <button id="btn-copy-pair-url" class="btn" style="flex:1">Salin tautan pemasangan</button>
+          <button id="btn-reconnect" class="btn primary" style="flex:1">Sambungkan ulang</button>
+          <button id="btn-unpair" class="btn danger" style="flex:1">Putuskan pemasangan</button>
         </div>
       </div>
       <div class="card">
-        <h2>关于 Muse Hub</h2>
-        <p style="margin-bottom:0">• <strong>iPhone Safari</strong>：点底部「分享」→「添加到主屏幕」，即可全屏秒开并记住配对。<br/>• <strong>开源项目</strong>：<a href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:600">github.com/henset11/muse-hub</a></p>
+        <h2>Tentang Muse Hub</h2>
+        <p style="margin-bottom:0">• <strong>iPhone Safari</strong>: Ketuk “Bagikan” di bagian bawah → “Tambahkan ke Layar Utama” untuk membuka layar penuh dengan cepat dan menyimpan pemasangan.<br/>• <strong>Proyek open source</strong>: <a href="${GITHUB_REPO_URL}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:600">github.com/henset11/muse-hub</a></p>
       </div>
     </main>
     ${renderBottomTabBar()}
@@ -1513,7 +1513,7 @@ function patchAccountChatInPlace(accountId: string): boolean {
   if (subEl) {
     const qb = accountQuotaBrief(acc);
     subEl.textContent = built.isWorking
-      ? "Muse 正在回复…"
+      ? "Muse sedang membalas…"
       : `${qb.label}${transportStatus.latencyMs != null ? ` · ${transportStatus.latencyMs}ms` : ""}`;
   }
 
@@ -1521,8 +1521,8 @@ function patchAccountChatInPlace(accountId: string): boolean {
   if (slot) {
     slot.innerHTML = built.needsApproval
       ? `<div class="approval-banner">
-          <span>⚠️ 该账号有待确认的工具授权</span>
-          <button class="btn sm primary" id="btn-approve-pending">一键允许</button>
+          <span>⚠️ Akun ini memiliki izin alat yang menunggu konfirmasi</span>
+          <button class="btn sm primary" id="btn-approve-pending">Izinkan</button>
         </div>`
       : "";
     document.getElementById("btn-approve-pending")?.addEventListener("click", () => void approvePendingNow());
@@ -1616,7 +1616,7 @@ async function fetchSnapshot(silent = true): Promise<void> {
       void fetchAccountChat(openAccountId, true);
     }
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "刷新失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal menyegarkan");
   }
 }
 
@@ -1635,7 +1635,7 @@ async function fetchAccountChat(accountId: string, silent = true): Promise<void>
       }
     }
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "读取对话失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal membaca obrolan");
   }
 }
 
@@ -1649,7 +1649,7 @@ async function fetchGroupDetail(groupId: string, silent = true): Promise<void> {
       if (!patchGroupChatInPlace(groupId)) render(!hadCache);
     }
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "读取群聊失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal membaca obrolan grup");
   }
 }
 
@@ -1685,8 +1685,8 @@ async function initConnection(cfg: ConnectionConfig): Promise<void> {
       const modeTxt = s.hostOnline
         ? `${cfg.mode === "relay" ? "E2EE" : "LAN"}${s.latencyMs != null ? ` · ${s.latencyMs}ms` : ""}`
         : s.error
-          ? "重连中"
-          : "连接中";
+          ? "Menyambung ulang"
+          : "Menyambungkan";
       txtEl.textContent = modeTxt;
       const dot = pillBtn.querySelector(".conn-dot");
       if (dot) dot.className = `conn-dot ${connDotClass()}`;
@@ -1800,7 +1800,7 @@ async function runMobileMirror(
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (/未知 Relay 指令|unknown/i.test(msg)) {
+    if (/Perintah Relay tidak dikenal|未知 Relay 指令|unknown/i.test(msg)) {
       mobileMirrorSupported = false;
       if (viewMode === "spaces" && openAccountId === accountId) {
         if (seq === mobileMirrorSeq) setBusy(false);
@@ -1808,7 +1808,7 @@ async function runMobileMirror(
         void fetchSpacesList(accountId, false);
       }
     } else if (!silent && seq === mobileMirrorSeq) {
-      showToast(msg || "空间同步超时，请重试");
+      showToast(msg || "Sinkronisasi ruang habis waktu, silakan coba lagi");
     }
   } finally {
     if (seq === mobileMirrorSeq) {
@@ -1828,7 +1828,7 @@ async function fetchThreads(accountId: string, silent = true): Promise<void> {
     if (Array.isArray(data.spaces) && data.spaces.length > 0) {
       spacesListCache.set(accountId, {
         accountId,
-        title: "空间",
+        title: "Ruang",
         url: data.url,
         spaces: data.spaces,
         navTabs: data.navTabs,
@@ -1836,7 +1836,7 @@ async function fetchThreads(accountId: string, silent = true): Promise<void> {
       });
     }
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "同步旁聊列表失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal menyinkronkan daftar obrolan samping");
   } finally {
     threadsLoading = false;
     if (threadsDrawerOpen || viewMode === "account_chat") render(false);
@@ -1851,7 +1851,7 @@ async function fetchSpacesList(accountId: string, silent = true): Promise<void> 
     const data = await transport.rpc<RelaySpacesListData>("relay.listSpaces", { accountId }, 20000);
     spacesListCache.set(accountId, data);
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "同步空间列表失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal menyinkronkan daftar ruang");
   } finally {
     sectionLoading = false;
     if (viewMode === "spaces") render(false);
@@ -1863,7 +1863,7 @@ async function openSpaceNow(href: string, label: string): Promise<void> {
   const targetId = openAccountId;
   sectionLoading = true;
   spaceViewMode = "native";
-  showToast(label ? `正在打开「${label}」…` : "正在同步当前空间…", 1600);
+  showToast(label ? `Membuka “${label}”…` : "Menyinkronkan ruang saat ini…", 1600);
   if (activeSpaceDetail) render(false);
   try {
     const detail = await transport.rpc<RelaySpaceDetailData>(
@@ -1883,7 +1883,7 @@ async function openSpaceNow(href: string, label: string): Promise<void> {
       });
     }
   } catch (e) {
-    showToast(e instanceof Error ? e.message : "打开空间失败");
+    showToast(e instanceof Error ? e.message : "Gagal membuka ruang");
   } finally {
     sectionLoading = false;
     render(false);
@@ -1929,7 +1929,7 @@ async function interactSpaceNow(
       });
     }
   } catch (e) {
-    showToast(e instanceof Error ? e.message : "同步网页操作失败");
+    showToast(e instanceof Error ? e.message : "Gagal menyinkronkan tindakan halaman web");
   } finally {
     spaceInteracting = false;
     render(false);
@@ -1941,7 +1941,7 @@ async function selectThreadNow(href: string, label: string): Promise<void> {
   const targetId = openAccountId;
   threadsDrawerOpen = false;
   viewMode = "account_chat";
-  showToast(`正在切换到「${label || "会话"}」…`, 1400);
+  showToast(`Beralih ke “${label || "Percakapan"}”…`, 1400);
   render(false);
   try {
     const data = await transport.rpc<RelayChatData>(
@@ -1955,7 +1955,7 @@ async function selectThreadNow(href: string, label: string): Promise<void> {
       render(true);
     }
   } catch (e) {
-    showToast(e instanceof Error ? e.message : "切换旁聊失败");
+    showToast(e instanceof Error ? e.message : "Gagal beralih obrolan samping");
   }
 }
 
@@ -1979,7 +1979,7 @@ async function fetchSectionView(
       (section === "settings" || viewMode === "account_settings" ? "settings" : "spaces");
     sectionCache.set(`${accountId}:${cacheBucket}`, data);
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : "读取页面失败");
+    if (!silent) showToast(e instanceof Error ? e.message : "Gagal membaca halaman");
   } finally {
     sectionLoading = false;
     render(false);
@@ -2038,10 +2038,10 @@ async function approvePendingNow(): Promise<void> {
   if (!openAccountId || !transport) return;
   try {
     await transport.rpc("relay.approvePending", { accountId: openAccountId });
-    showToast("已发送允许指令");
+    showToast("Perintah izin terkirim");
     window.setTimeout(() => openAccountId && void fetchAccountChat(openAccountId, true), 900);
   } catch (e) {
-    showToast(e instanceof Error ? e.message : "授权操作失败");
+    showToast(e instanceof Error ? e.message : "Tindakan izin gagal");
   }
 }
 
@@ -2051,7 +2051,7 @@ async function loadEarlierChatNow(): Promise<void> {
   const btn = document.getElementById("btn-load-earlier") as HTMLButtonElement | null;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "正在加载更早历史…";
+    btn.textContent = "Memuat riwayat sebelumnya…";
   }
   try {
     const data = await transport.rpc<RelayChatData>("relay.loadEarlierChat", { accountId: targetId }, 20000);
@@ -2061,10 +2061,10 @@ async function loadEarlierChatNow(): Promise<void> {
       patchAccountChatInPlace(targetId);
     }
   } catch (e) {
-    showToast(e instanceof Error ? e.message : "加载更早历史失败");
+    showToast(e instanceof Error ? e.message : "Gagal memuat riwayat sebelumnya");
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "↑ 加载更早历史";
+      btn.textContent = "↑ Muat riwayat sebelumnya";
     }
   }
 }
@@ -2073,7 +2073,7 @@ function bindChatStreamButtons(): void {
   document.getElementById("btn-load-earlier")?.addEventListener("click", () => void loadEarlierChatNow());
   document.getElementById("btn-sync-history-empty")?.addEventListener("click", () => {
     if (!openAccountId) return;
-    showToast("正在同步当前账号历史记录…", 1600);
+    showToast("Menyinkronkan riwayat akun ini…", 1600);
     lastRenderedChatFp = "";
     void fetchAccountChat(openAccountId, false);
   });
@@ -2086,15 +2086,15 @@ function bindEvents(): void {
     const parsed = parsePairingInput(raw, window.location.origin);
     if (!parsed) {
       if (/^wss?:\/\//i.test(raw.trim()) || raw.includes(".workers.dev")) {
-        showToast("这是裸中继地址，请回到电脑端点击「复制外网配对链接」（含房间号与密钥）再粘贴", 4000);
+        showToast("Ini alamat relay mentah. Kembali ke komputer, klik “Salin tautan pemasangan eksternal” (berisi nomor ruangan & kunci), lalu tempel di sini", 4000);
       } else {
-        showToast("无法识别配对链接，请从电脑端点击「复制配对链接」粘贴完整链接", 3200);
+        showToast("Tautan pemasangan tidak dikenali. Klik “Salin tautan pemasangan” di komputer lalu tempel tautan lengkapnya", 3200);
       }
       return;
     }
     saveConnection(parsed);
     void initConnection(parsed);
-    showToast("配对成功，正在连接电脑端…");
+    showToast("Pemasangan berhasil, menyambungkan ke komputer…");
   });
 
   document.querySelectorAll<HTMLElement>("[data-open-switcher]").forEach((btn) => {
@@ -2136,18 +2136,18 @@ function bindEvents(): void {
     try {
       if (newSideLabel) {
         await selectThreadNow("", newSideLabel);
-        showToast("已发起新旁聊");
+        showToast("Obrolan samping baru dimulai");
       } else {
         await transport.rpc("relay.newChat", { accountId: openAccountId });
         chatCache.delete(openAccountId);
         optimisticUserMsg.delete(openAccountId);
         lastRenderedChatFp = "";
-        showToast("已开启新对话");
+        showToast("Percakapan baru dimulai");
         render(true);
         window.setTimeout(() => openAccountId && void fetchAccountChat(openAccountId, true), 1200);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "开启新对话失败");
+      showToast(e instanceof Error ? e.message : "Gagal memulai percakapan baru");
     }
   });
   document.querySelectorAll<HTMLElement>("[data-select-thread-idx]").forEach((btn) => {
@@ -2161,9 +2161,9 @@ function bindEvents(): void {
       const href = btn.dataset.openMuseNavHref || "";
       const label = btn.dataset.openMuseNavLabel || "";
       threadsDrawerOpen = false;
-      if (/spaces|空间/i.test(href + " " + label)) {
+      if (/spaces|空间|ruang/i.test(href + " " + label)) {
         navigateTab("spaces");
-      } else if (/settings|设置/i.test(href + " " + label)) {
+      } else if (/settings|设置|pengaturan/i.test(href + " " + label)) {
         navigateTab("account_settings");
       } else {
         viewMode = "spaces";
@@ -2173,7 +2173,7 @@ function bindEvents(): void {
     });
   });
   document.getElementById("btn-drawer-go-main")?.addEventListener("click", () => {
-    void selectThreadNow("https://muse.ai/", "主对话");
+    void selectThreadNow("https://muse.ai/", "Obrolan utama");
   });
   document.getElementById("btn-drawer-go-spaces")?.addEventListener("click", () => navigateTab("spaces"));
   document.getElementById("btn-drawer-go-acc-settings")?.addEventListener("click", () => navigateTab("account_settings"));
@@ -2195,7 +2195,7 @@ function bindEvents(): void {
     void openSpaceNow("", "");
   });
   document.getElementById("btn-new-space")?.addEventListener("click", (ev) => {
-    const lbl = (ev.currentTarget as HTMLElement | null)?.dataset.newSpaceLabel || "新建空间";
+    const lbl = (ev.currentTarget as HTMLElement | null)?.dataset.newSpaceLabel || "Ruang baru";
     void openSpaceNow("", lbl);
   });
   document.getElementById("btn-back-spaces-list")?.addEventListener("click", () => {
@@ -2394,7 +2394,7 @@ function bindEvents(): void {
   document.getElementById("btn-spaces-focus-desktop")?.addEventListener("click", async () => {
     if (!openAccountId || !transport) return;
     await transport.rpc("relay.navigateSection", { accountId: openAccountId, section: "focusDesktop" });
-    showToast("已在电脑端切到该账号前台");
+    showToast("Akun ini kini ditampilkan di latar depan komputer");
   });
   document.querySelectorAll<HTMLElement>("[data-open-space-label]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2407,7 +2407,7 @@ function bindEvents(): void {
     });
   });
   document.getElementById("btn-set-refresh-quota")?.addEventListener("click", async () => {
-    showToast("正在同步全部账号额度…", 1400);
+    showToast("Menyinkronkan kuota semua akun…", 1400);
     try { await transport?.rpc("relay.refreshQuota", {}); } catch { /* ignore */ }
     lastRenderedSnapFp = "";
     await fetchSnapshot(false);
@@ -2415,19 +2415,19 @@ function bindEvents(): void {
   });
   document.getElementById("btn-set-reload-web")?.addEventListener("click", async () => {
     if (!openAccountId || !transport) return;
-    showToast("正在刷新该账号的 Muse 网页…", 1500);
+    showToast("Memuat ulang halaman web Muse akun ini…", 1500);
     await transport.rpc("relay.navigateSection", { accountId: openAccountId, section: "reload" });
-    showToast("网页已刷新");
+    showToast("Halaman web dimuat ulang");
   });
   document.getElementById("btn-set-open-muse-settings")?.addEventListener("click", () => {
     if (!openAccountId) return;
-    showToast("正在同步该账号的 Muse 网页设置…", 1500);
+    showToast("Menyinkronkan pengaturan web Muse akun ini…", 1500);
     void fetchSectionView(openAccountId, "settings", false, { targetBucket: "settings" });
   });
   document.getElementById("btn-set-focus-desktop")?.addEventListener("click", async () => {
     if (!openAccountId || !transport) return;
     await transport.rpc("relay.navigateSection", { accountId: openAccountId, section: "focusDesktop" });
-    showToast("已在电脑端切到该账号前台");
+    showToast("Akun ini kini ditampilkan di latar depan komputer");
   });
   document.getElementById("btn-set-go-chat")?.addEventListener("click", () => navigateTab("account_chat"));
   document.querySelectorAll<HTMLElement>("[data-open-settings-label]").forEach((btn) => {
@@ -2435,7 +2435,7 @@ function bindEvents(): void {
       if (!openAccountId) return;
       const href = btn.dataset.openSettingsHref || "";
       const label = btn.dataset.openSettingsLabel || "";
-      showToast(`正在同步「${label}」…`, 1400);
+      showToast(`Menyinkronkan “${label}”…`, 1400);
       await fetchSectionView(openAccountId, "openItem", false, { url: href, clickLabel: label, targetBucket: "settings" });
     });
   });
@@ -2454,7 +2454,7 @@ function bindEvents(): void {
     });
   });
   document.getElementById("btn-sw-refresh")?.addEventListener("click", async () => {
-    showToast("正在同步全部账号状态…", 1200);
+    showToast("Menyinkronkan status semua akun…", 1200);
     try {
       await transport?.rpc("relay.refreshQuota", {});
     } catch {
@@ -2470,18 +2470,18 @@ function bindEvents(): void {
     try {
       const res = await transport.rpc<{ accountId: string; alias?: string }>("relay.switchBest", { handoff: false });
       if (res?.accountId) {
-        showToast(`已切至最充裕号：${res.alias || ""}`);
+        showToast(`Beralih ke akun paling lega: ${res.alias || ""}`);
         switchToAccount(res.accountId);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "切换失败");
+      showToast(e instanceof Error ? e.message : "Gagal beralih");
     }
   });
   document.getElementById("btn-sw-acc-settings")?.addEventListener("click", () => navigateTab("account_settings"));
   document.getElementById("btn-sw-relay-conn")?.addEventListener("click", () => navigateTab("relay_settings"));
 
   document.getElementById("btn-refresh-snapshot")?.addEventListener("click", async () => {
-    showToast("正在同步电脑端状态…", 1200);
+    showToast("Menyinkronkan status komputer…", 1200);
     lastRenderedSnapFp = "";
     await fetchSnapshot(false);
     render(false);
@@ -2527,28 +2527,28 @@ function bindEvents(): void {
       chatCache.delete(openAccountId);
       optimisticUserMsg.delete(openAccountId);
       lastRenderedChatFp = "";
-      showToast("已开启新对话");
+      showToast("Percakapan baru dimulai");
       render(true);
       window.setTimeout(() => openAccountId && void fetchAccountChat(openAccountId, true), 1200);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "开启新对话失败");
+      showToast(e instanceof Error ? e.message : "Gagal memulai percakapan baru");
     }
   });
 
   document.getElementById("btn-handoff-chat")?.addEventListener("click", async () => {
     if (!openAccountId || !transport) return;
-    showToast("正在提取上下文并切换最充裕号…");
+    showToast("Mengambil konteks dan beralih ke akun paling lega…");
     try {
       const res = await transport.rpc<{ accountId: string; alias?: string }>("relay.switchBest", {
         currentAccountId: openAccountId,
         handoff: true,
       });
       if (res?.accountId) {
-        showToast(`已续聊切换至 ${res.alias || "最充裕号"}`);
+        showToast(`Obrolan dilanjutkan di ${res.alias || "akun paling lega"}`);
         switchToAccount(res.accountId);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "跨号续聊失败");
+      showToast(e instanceof Error ? e.message : "Gagal melanjutkan obrolan di akun lain");
     }
   });
 
@@ -2615,7 +2615,7 @@ function bindEvents(): void {
       await transport.rpc("relay.sendChat", { accountId: targetId, text }, 35000);
       window.setTimeout(() => openAccountId === targetId && void fetchAccountChat(targetId, true), 900);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "发送失败");
+      showToast(e instanceof Error ? e.message : "Gagal mengirim");
     } finally {
       sending = false;
       const btn = document.getElementById("btn-send-chat") as HTMLButtonElement | null;
@@ -2646,7 +2646,7 @@ function bindEvents(): void {
       await transport.rpc("relay.sendGroup", { groupId: gid, text }, 35000);
       await fetchGroupDetail(gid, true);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "群聊发送失败");
+      showToast(e instanceof Error ? e.message : "Gagal mengirim pesan grup");
     } finally {
       sending = false;
       const btn = document.getElementById("btn-send-group") as HTMLButtonElement | null;
@@ -2667,16 +2667,16 @@ function bindEvents(): void {
     const url = buildPairingShareUrl(transport.config);
     try {
       await navigator.clipboard.writeText(url);
-      showToast("已复制完整配对链接，可在 Safari 直接打开");
+      showToast("Tautan pemasangan lengkap tersalin; bisa langsung dibuka di Safari");
     } catch {
-      showToast("请直接复制浏览器地址栏链接即可", 2800);
+      showToast("Salin saja tautan di bilah alamat browser", 2800);
     }
   });
 
   document.getElementById("btn-reconnect")?.addEventListener("click", () => {
     if (transport) {
       void initConnection(transport.config);
-      showToast("正在重新连接…");
+      showToast("Menyambungkan ulang…");
     }
   });
 
@@ -2695,7 +2695,7 @@ function bindEvents(): void {
     switcherOpen = false;
     threadsDrawerOpen = false;
     clearConnection();
-    showToast("已解除配对");
+    showToast("Pemasangan diputuskan");
     render(false);
   });
 }

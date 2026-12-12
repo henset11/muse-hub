@@ -1,7 +1,7 @@
 export type MemberKind = "muse" | "api" | "cli";
 export type AuthState = "unknown" | "authenticated" | "logged_out";
 export type ThemeMode = "system" | "light" | "dark";
-export type LanguageMode = "auto" | "zh-CN" | "en-US";
+export type LanguageMode = "auto" | "id-ID" | "zh-CN" | "en-US";
 export type AppSection = "accounts" | "groups" | "skills_plugins" | "sync" | "settings";
 
 export interface ScheduledTaskItem {

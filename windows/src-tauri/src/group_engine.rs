@@ -39,7 +39,7 @@ pub struct BuiltGroupPrompt {
 
 pub fn evaluate_account_quota(acc: &MuseAccountRecord) -> AccountQuotaEval {
   if let Some(d) = &acc.quota_detail {
-    if d.plan_value.contains("无限") {
+    if d.plan_value.contains("无限") || d.plan_value.to_lowercase().contains("tak terbatas") {
       return AccountQuotaEval {
         depleted: false,
         sticky_ok: true,
@@ -99,7 +99,7 @@ pub fn evaluate_account_quota(acc: &MuseAccountRecord) -> AccountQuotaEval {
 
 pub fn parse_at_mentions(text: &str, eligible: &[EligibleMember]) -> ParsedMentions {
   let lower = text.to_lowercase();
-  if lower.contains("@all") || text.contains("@全体") || text.contains("@所有人") {
+  if lower.contains("@all") || lower.contains("@semua") || text.contains("@全体") || text.contains("@所有人") {
     return ParsedMentions {
       keys: vec![],
       channels: vec![],
@@ -131,19 +131,19 @@ pub fn build_review_stage_instruction(
   critiques: &[(String, String)],
 ) -> String {
   match stage {
-    "draft" => "你负责本轮【方案初稿】：请给出清晰、完整、结构化的第一版回答，便于其他成员评审。".into(),
+    "draft" => "Anda bertanggung jawab atas 【Draf awal】 putaran ini: berikan jawaban versi pertama yang jelas, lengkap, dan terstruktur agar mudah ditinjau anggota lain.".into(),
     "critique" => format!(
-      "你负责本轮【交叉评审】：以下是「{draft_author}」给出的初稿，请重点指出遗漏、事实错误、边界风险或更好的替代方案，并给出具体修改建议：\n---\n{}\n---",
+      "Anda bertanggung jawab atas 【Tinjauan silang】 putaran ini: berikut draf dari “{draft_author}”, tunjukkan terutama hal yang terlewat, kesalahan fakta, risiko batas, atau alternatif yang lebih baik, dan berikan saran perbaikan yang konkret:\n---\n{}\n---",
       draft_text.chars().take(3200).collect::<String>()
     ),
     _ => {
       let mut block = format!(
-        "你负责本轮【综合定稿】：请吸收初稿与所有评审意见，输出最终完整、可直接落地的定稿方案。\n【初稿 · {draft_author}】：\n{}\n",
+        "Anda bertanggung jawab atas 【Kesimpulan akhir】 putaran ini: serap draf dan semua masukan tinjauan, lalu hasilkan rancangan final yang lengkap dan siap diterapkan.\n【Draf · {draft_author}】:\n{}\n",
         draft_text.chars().take(2400).collect::<String>()
       );
       for (author, txt) in critiques {
         block.push_str(&format!(
-          "\n【评审 · {author}】：\n{}\n",
+          "\n【Tinjauan · {author}】:\n{}\n",
           txt.chars().take(1600).collect::<String>()
         ));
       }
@@ -170,12 +170,12 @@ pub fn build_group_member_prompt(
     .map(|r| r.role.trim())
     .filter(|r| !r.is_empty())
   {
-    sys_parts.push(format!("[你的角色定位]\n{role}"));
+    sys_parts.push(format!("[Peran Anda]\n{role}"));
   }
   if include_knowledge {
     if !group.shared_context.trim().is_empty() {
       sys_parts.push(format!(
-        "[群聊共享上下文]\n{}",
+        "[Konteks bersama chat grup]\n{}",
         group.shared_context.trim().chars().take(3600).collect::<String>()
       ));
     }
@@ -186,7 +186,7 @@ pub fn build_group_member_prompt(
       .map(|s| format!("### {}\n{}", s.name, s.content.trim()))
       .collect();
     if !enabled_skills.is_empty() {
-      sys_parts.push(format!("[已启用共享技能]\n{}", enabled_skills.join("\n\n")));
+      sys_parts.push(format!("[Skill bersama yang aktif]\n{}", enabled_skills.join("\n\n")));
     }
   }
   if group.workflow_mode == "a2a_relay" && hop_depth < group.max_relay_hops {
@@ -197,7 +197,7 @@ pub fn build_group_member_prompt(
       .collect();
     if !peers.is_empty() {
       sys_parts.push(format!(
-        "[A2A 协作接力]\n你是群聊成员「{member_alias}」。如需把下一步交给其他成员处理，可在回复末尾 @对应成员（可选：{}）。",
+        "[Estafet kolaborasi A2A]\nAnda adalah anggota chat grup “{member_alias}”. Jika langkah berikutnya perlu diserahkan ke anggota lain, sebut @anggota tersebut di akhir balasan (pilihan: {}).",
         peers.join(" ")
       ));
     }
@@ -207,10 +207,10 @@ pub fn build_group_member_prompt(
   let mut user_parts = Vec::new();
   if let Some(st) = stage_instruction {
     if !st.trim().is_empty() {
-      user_parts.push(format!("[阶段要求]\n{}", st.trim()));
+      user_parts.push(format!("[Ketentuan tahap]\n{}", st.trim()));
     }
   }
-  user_parts.push(format!("[当前问题]\n{}", raw_user_content.trim()));
+  user_parts.push(format!("[Pertanyaan saat ini]\n{}", raw_user_content.trim()));
   let user_prompt = user_parts.join("\n\n");
 
   let mut web_parts = Vec::new();
@@ -218,7 +218,7 @@ pub fn build_group_member_prompt(
     web_parts.push(system_prompt.clone());
   }
   web_parts.push(user_prompt.clone());
-  web_parts.push("（请直接回答「当前问题」，不要复述上方方括号标题）".into());
+  web_parts.push("(Jawab langsung “Pertanyaan saat ini”. Jangan ulangi judul dalam kurung siku di atas.)".into());
 
   BuiltGroupPrompt {
     system_prompt,
@@ -235,7 +235,7 @@ pub fn summarize_latest_round(group: &GroupChatRecord) -> Option<String> {
     .filter(|m| m.role == "assistant" && m.status == "done" && !m.content.trim().is_empty())
     .map(|m| {
       format!(
-        "- **{}**：{}",
+        "- **{}**: {}",
         m.sender_name,
         m.content.trim().chars().take(480).collect::<String>()
       )
@@ -244,7 +244,7 @@ pub fn summarize_latest_round(group: &GroupChatRecord) -> Option<String> {
   if replies.is_empty() {
     return None;
   }
-  Some(format!("### 话题：{q}\n{}", replies.join("\n")))
+  Some(format!("### Topik: {q}\n{}", replies.join("\n")))
 }
 
 pub async fn execute_openai_api_turn<F>(
@@ -301,12 +301,12 @@ where
       req = req.bearer_auth(key.trim());
     }
   }
-  let resp = req.send().await.map_err(|e| format!("API 请求失败：{e}"))?;
+  let resp = req.send().await.map_err(|e| format!("Permintaan API gagal: {e}"))?;
   if !resp.status().is_success() {
     let code = resp.status().as_u16();
     let txt = resp.text().await.unwrap_or_default();
     return Err(format!(
-      "API 返回 HTTP {code}：{}",
+      "API mengembalikan HTTP {code}: {}",
       txt.chars().take(180).collect::<String>()
     ));
   }
@@ -338,7 +338,7 @@ where
     }
   }
   if full.trim().is_empty() {
-    return Err("API 未返回有效文本内容".into());
+    return Err("API tidak mengembalikan isi teks yang valid".into());
   }
   Ok(full)
 }
@@ -356,7 +356,7 @@ where
     .as_deref()
     .map(str::trim)
     .filter(|s| !s.is_empty())
-    .ok_or_else(|| "未配置本地 CLI 命令".to_string())?;
+    .ok_or_else(|| "Perintah CLI lokal belum dikonfigurasi".to_string())?;
   let mut args: Vec<String> = Vec::new();
   let mut substituted = false;
   for a in &agent.args {
@@ -379,13 +379,13 @@ where
   }
   let output = tokio::time::timeout(Duration::from_secs(120), cmd.output())
     .await
-    .map_err(|_| "本地 CLI 执行超时".to_string())?
-    .map_err(|e| format!("启动 CLI 失败：{e}"))?;
+    .map_err(|_| "Eksekusi CLI lokal kehabisan waktu".to_string())?
+    .map_err(|e| format!("Gagal memulai CLI: {e}"))?;
   let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
   let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
   if !output.status.success() && stdout.is_empty() {
     return Err(if stderr.is_empty() {
-      format!("CLI 退出码 {:?}", output.status.code())
+      format!("Kode keluar CLI {:?}", output.status.code())
     } else {
       stderr
     });
@@ -401,7 +401,7 @@ pub async fn execute_plugin_webhook(
   url_str: &str,
 ) -> Result<String, String> {
   if !action.url.starts_with("https://") && !action.url.starts_with("http://127.0.0.1") && !action.url.starts_with("http://localhost") {
-    return Err("Webhook 仅允许 HTTPS 或本机回环地址".into());
+    return Err("Webhook hanya mengizinkan HTTPS atau alamat loopback lokal".into());
   }
   let client = reqwest::Client::builder()
     .timeout(Duration::from_secs(20))
@@ -424,7 +424,7 @@ pub async fn execute_plugin_webhook(
       .header("Content-Type", "application/json")
       .body(rendered);
   }
-  let resp = req.send().await.map_err(|e| format!("Webhook 请求失败：{e}"))?;
+  let resp = req.send().await.map_err(|e| format!("Permintaan Webhook gagal: {e}"))?;
   let txt = resp.text().await.unwrap_or_default();
   Ok(txt)
 }
@@ -451,7 +451,7 @@ pub fn parse_skill_markdown(
 ) -> SkillRecord {
   let mut name = fallback_name.to_string();
   let mut description = String::new();
-  let mut category = "自定义".to_string();
+  let mut category = "Kustom".to_string();
   let mut scope = "global".to_string();
   let mut body = raw.trim().to_string();
 
@@ -526,9 +526,9 @@ pub fn scan_local_skills_directory(dir: &Path) -> Vec<SkillRecord> {
 
 pub fn validate_custom_plugin_manifest(raw: &str) -> Result<PluginRecord, String> {
   let mut pl: PluginRecord =
-    serde_json::from_str(raw).map_err(|_| "插件清单 JSON 格式无效".to_string())?;
+    serde_json::from_str(raw).map_err(|_| "Format JSON manifes plugin tidak valid".to_string())?;
   if pl.id.trim().is_empty() || pl.name.trim().is_empty() {
-    return Err("插件必须包含 id 与 name 字段".into());
+    return Err("Plugin harus menyertakan field id dan name".into());
   }
   pl.builtin = false;
   pl.updated_at_ms = now_ms();
@@ -538,7 +538,7 @@ pub fn validate_custom_plugin_manifest(raw: &str) -> Result<PluginRecord, String
         && !w.url.starts_with("http://127.0.0.1")
         && !w.url.starts_with("http://localhost")
       {
-        return Err(format!("插件 Webhook「{}」仅允许 HTTPS 或 localhost", w.name));
+        return Err(format!("Webhook plugin “{}” hanya mengizinkan HTTPS atau localhost", w.name));
       }
     }
   }

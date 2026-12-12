@@ -72,7 +72,7 @@ export function builtinSiteAdapters(): SiteAdapterConfig[] {
     },
     {
       id: "generic",
-      name: "通用适配兜底",
+      name: "Cadangan adaptor umum",
       hostPatterns: ["*"],
       composerSelectors: ["textarea", '[contenteditable="true"]', '[role="textbox"]'],
       sendButtonSelectors: [
@@ -131,7 +131,7 @@ export function parseSiteAdapterOverrides(rawJson: string): SiteAdapterConfig[] 
   try {
     parsed = JSON.parse(trimmed);
   } catch (err) {
-    throw new Error(`站点适配 JSON 语法错误: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`Kesalahan sintaks JSON adaptor situs: ${err instanceof Error ? err.message : String(err)}`);
   }
   const arr = Array.isArray(parsed)
     ? parsed
@@ -139,13 +139,13 @@ export function parseSiteAdapterOverrides(rawJson: string): SiteAdapterConfig[] 
       ? ((parsed as Record<string, unknown>).adapters as unknown[])
       : null;
   if (!arr) {
-    throw new Error("站点适配 JSON 必须是数组或包含 adapters 数组的对象");
+    throw new Error("JSON adaptor situs harus berupa array atau objek yang berisi array adapters");
   }
 
   const out: SiteAdapterConfig[] = [];
   for (const item of arr) {
     if (!item || typeof item !== "object") {
-      throw new Error("站点适配规则条目必须是对象");
+      throw new Error("Setiap entri aturan adaptor situs harus berupa objek");
     }
     const obj = item as Record<string, unknown>;
     const id = typeof obj.id === "string" ? obj.id.trim() : "";
@@ -154,10 +154,10 @@ export function parseSiteAdapterOverrides(rawJson: string): SiteAdapterConfig[] 
       ? obj.hostPatterns.map((s) => String(s).trim()).filter(Boolean)
       : [];
     if (!id || !name) {
-      throw new Error("每个站点适配规则都必须包含非空的 id 和 name");
+      throw new Error("Setiap aturan adaptor situs harus memiliki id dan name yang tidak kosong");
     }
     if (hostPatterns.length === 0) {
-      throw new Error(`站点规则「${id}」至少需要一个 hostPatterns`);
+      throw new Error(`Aturan situs "${id}" memerlukan setidaknya satu hostPatterns`);
     }
     const strList = (v: unknown) =>
       Array.isArray(v) ? v.map((s) => String(s).trim()).filter(Boolean) : [];

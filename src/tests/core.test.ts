@@ -23,7 +23,13 @@ import {
   stripRoutingMentions,
   summarizeLatestRoundForContext,
 } from "../shared/group-engine";
-import { evaluateAccountQuota, formatRemainingExpiry } from "../shared/quota";
+import {
+  evaluateAccountQuota,
+  formatRemainingExpiry,
+  isQuotaValueDepleted,
+  isQuotaValueLow,
+  isQuotaValueUnlimited,
+} from "../shared/quota";
 import {
   parseSiteAdapterOverrides,
   resolveAdapterForHost,
@@ -91,7 +97,7 @@ describe("Cookies parser, exporter, email hint & expiry", () => {
     const exp = summarizeCookieExpiry(cookies, now);
     assert.equal(exp.sessionOnly, false);
     assert.ok(exp.expiresAtMs && exp.expiresAtMs - now < 15 * 86400_000);
-    assert.match(formatRemainingExpiry(exp.expiresAtMs, exp.sessionOnly, now).text, /剩余 1[34] 天/);
+    assert.match(formatRemainingExpiry(exp.expiresAtMs, exp.sessionOnly, now).text, /Sisa 1[34] hari/);
   });
 });
 
@@ -107,15 +113,15 @@ describe("Quota evaluation & smart Muse auto-routing", () => {
     proxyUrl: null,
     timezone: null,
     avatarUrl: null,
-    quotaText: `已使用 ${usedPct}%`,
+    quotaText: `Terpakai ${usedPct}%`,
     quotaPercent: 100 - usedPct,
     quotaDetail: {
       planLabel: "Muse Pro",
-      planValue: `已使用 ${usedPct}%`,
+      planValue: `Terpakai ${usedPct}%`,
       planSubtext: null,
       planUsedPercent: usedPct,
-      extraLabel: extraPct !== undefined ? "额外额度" : null,
-      extraValue: extraPct !== undefined ? `已使用 ${extraPct}%` : null,
+      extraLabel: extraPct !== undefined ? "Kuota tambahan" : null,
+      extraValue: extraPct !== undefined ? `Terpakai ${extraPct}%` : null,
       extraSubtext: null,
       extraUsedPercent: extraPct ?? null,
     },
@@ -133,6 +139,12 @@ describe("Quota evaluation & smart Muse auto-routing", () => {
 
     assert.equal(evaluateAccountQuota(a1).depleted, true);
     assert.equal(evaluateAccountQuota(a4).depleted, false);
+    assert.equal(isQuotaValueDepleted("Kuota habis"), true);
+    assert.equal(isQuotaValueDepleted("Terpakai 100%"), true);
+    assert.equal(isQuotaValueDepleted("已用尽"), true); // legacy stored text
+    assert.equal(isQuotaValueLow("Kuota menipis"), true);
+    assert.equal(isQuotaValueLow("Kuota cukup"), false);
+    assert.equal(isQuotaValueUnlimited("Kuota tak terbatas"), true);
 
     const group: GroupChatRecord = {
       id: "g1",
@@ -177,29 +189,32 @@ describe("Quota evaluation & smart Muse auto-routing", () => {
 describe("Group chat mentions, workflows & summarization", () => {
   it("parses @mentions, @Muse channel, strips routing tags, and builds prompts", () => {
     const eligible = [
-      { key: { kind: "muse" as const, id: "m1" }, alias: "Muse一号" },
+      { key: { kind: "muse" as const, id: "m1" }, alias: "Muse Satu" },
       { key: { kind: "api" as const, id: "e1" }, alias: "DeepSeek" },
     ];
-    const parsed = parseAtMentions("@Muse一号 @DeepSeek 请评审这个方案", eligible);
+    const parsed = parseAtMentions("@Muse Satu @DeepSeek Tolong tinjau solusi ini", eligible);
     assert.equal(parsed.mentionAll, false);
     assert.equal(parsed.mentionedKeys.length, 2);
-    assert.equal(stripRoutingMentions("@Muse一号 @DeepSeek 请评审这个方案", eligible), "请评审这个方案");
+    assert.equal(stripRoutingMentions("@Muse Satu @DeepSeek Tolong tinjau solusi ini", eligible), "Tolong tinjau solusi ini");
 
-    const chParsed = parseAtMentions("@Muse 帮我查一下", eligible);
+    const chParsed = parseAtMentions("@Muse tolong carikan untuk saya", eligible);
     assert.deepEqual(chParsed.mentionedChannels, ["muse"]);
+    assert.equal(parseAtMentions("@semua tolong tinjau", eligible).mentionAll, true);
+    assert.equal(parseAtMentions("@全体成员 请评审", eligible).mentionAll, true); // legacy alias
+    assert.equal(stripRoutingMentions("@semua tolong tinjau", eligible), "tolong tinjau");
 
     const group: GroupChatRecord = {
       id: "g1",
-      name: "评审群",
+      name: "Grup tinjauan",
       members: eligible.map((e) => e.key),
       createdAtMs: 1,
       messages: [
-        { id: "u1", role: "user", sender: null, senderName: "我", content: "对比两种缓存策略", createdAtMs: 1, status: "done", targets: [], error: null },
-        { id: "r1", role: "assistant", sender: eligible[0].key, senderName: "Muse一号", content: "建议使用双层 LRU + Redis。", createdAtMs: 2, status: "done", targets: [], error: null, stageLabel: "方案初稿" },
+        { id: "u1", role: "user", sender: null, senderName: "Saya", content: "Bandingkan dua strategi cache", createdAtMs: 1, status: "done", targets: [], error: null },
+        { id: "r1", role: "assistant", sender: eligible[0].key, senderName: "Muse Satu", content: "Disarankan memakai LRU dua lapis + Redis.", createdAtMs: 2, status: "done", targets: [], error: null, stageLabel: "Draf awal" },
       ],
-      sharedContext: "高并发读多写少场景",
-      sharedSkills: [{ id: "s1", name: "简洁", description: "", content: "只说重点", enabled: true }],
-      memberRoles: [{ member: eligible[0].key, role: "系统架构师" }],
+      sharedContext: "Skenario konkurensi tinggi, baca banyak tulis sedikit",
+      sharedSkills: [{ id: "s1", name: "Ringkas", description: "", content: "Sebutkan poin pentingnya saja", enabled: true }],
+      memberRoles: [{ member: eligible[0].key, role: "Arsitek sistem" }],
       workflowMode: "review",
       maxRelayHops: 2,
       threadBindings: [],
@@ -207,29 +222,30 @@ describe("Group chat mentions, workflows & summarization", () => {
     const prompt = buildGroupMemberPrompt({
       group,
       memberKey: eligible[0].key,
-      memberAlias: "Muse一号",
+      memberAlias: "Muse Satu",
       eligibleMembers: eligible,
-      rawUserContent: "@Muse一号 给出架构建议",
-      stageInstruction: buildReviewStageInstruction("draft", "", "Muse一号"),
+      rawUserContent: "@Muse Satu berikan saran arsitektur",
+      stageInstruction: buildReviewStageInstruction("draft", "", "Muse Satu"),
       includeKnowledge: true,
     });
-    assert.ok(prompt.systemPrompt.includes("系统架构师"));
-    assert.ok(prompt.systemPrompt.includes("高并发读多写少场景"));
-    assert.ok(prompt.systemPrompt.includes("只说重点"));
-    assert.ok(prompt.combinedWebPrompt.includes("不要复述上方方括号标题"));
+    assert.ok(prompt.systemPrompt.includes("Arsitek sistem"));
+    assert.ok(prompt.systemPrompt.includes("konkurensi tinggi"));
+    assert.ok(prompt.systemPrompt.includes("poin pentingnya saja"));
+    assert.ok(prompt.combinedWebPrompt.includes("[Pertanyaan saat ini]"));
+    assert.ok(prompt.combinedWebPrompt.includes("Jangan ulangi judul dalam kurung siku di atas"));
 
     const summary = summarizeLatestRoundForContext(group);
-    assert.ok(summary && summary.includes("Muse一号") && summary.includes("双层 LRU"));
+    assert.ok(summary && summary.includes("Muse Satu") && summary.includes("LRU dua lapis"));
   });
 });
 
 describe("Skills (SKILL.md) & Plugins management", () => {
   it("parses and serializes SKILL.md round-trip and scans local directory", () => {
-    const md = `---\nname: "API 审计"\nslug: "api-audit"\ndescription: "检查鉴权与越权漏洞"\ncategory: "安全"\nscope: "global"\n---\n\n请逐项核查路由鉴权、IDOR 和速率限制。`;
+    const md = `---\nname: "Audit API"\nslug: "api-audit"\ndescription: "Periksa celah autentikasi dan akses berlebih"\ncategory: "Keamanan"\nscope: "global"\n---\n\nPeriksa satu per satu autentikasi rute, IDOR, dan batas laju.`;
     const parsed = parseSkillMarkdown(md);
-    assert.equal(parsed.name, "API 审计");
+    assert.equal(parsed.name, "Audit API");
     assert.equal(parsed.slug, "api-audit");
-    assert.equal(parsed.category, "安全");
+    assert.equal(parsed.category, "Keamanan");
     assert.ok(parsed.content.includes("IDOR"));
 
     const outMd = serializeSkillMarkdown(parsed);
@@ -288,8 +304,8 @@ describe("Encrypted backup, legacy extension import, site adapters & external tr
       profiles: {
         p_1: {
           id: "p_1",
-          name: "老账号A",
-          note: "主号",
+          name: "Akun lama A",
+          note: "Akun utama",
           savedAt: 1700000000000,
           cookies: [{ name: "sid", value: "xyz", domain: ".muse.ai", path: "/", secure: true, httpOnly: true }],
         },
@@ -297,7 +313,7 @@ describe("Encrypted backup, legacy extension import, site adapters & external tr
     });
     const migrated = parseLegacyChromeExtensionExport(legacy);
     assert.equal(migrated.accounts.length, 1);
-    assert.equal(migrated.accounts[0].alias, "老账号A");
+    assert.equal(migrated.accounts[0].alias, "Akun lama A");
     assert.equal(migrated.accounts[0].cookies[0].name, "sid");
   });
 
