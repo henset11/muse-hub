@@ -1,0 +1,76 @@
+# Muse Hub
+
+Aplikasi desktop ringan untuk mengelola **beberapa akun Meta Muse (muse.ai) sekaligus** dari satu tempat, untuk macOS dan Windows.
+
+> ⚠️ **Klien tidak resmi.** Muse Hub bukan produk Meta dan tidak berafiliasi dengan Meta. Aplikasi ini mengotomatiskan halaman muse.ai; gunakan hanya akun milikmu sendiri dan patuhi ketentuan layanan Muse. Risiko pembatasan akun ditanggung pengguna.
+
+## Asal-usul
+
+Muse Hub adalah fork dari [lucaisgrowing/muse-switcher](https://github.com/lucaisgrowing/muse-switcher) (lisensi MIT) pada commit `46ce87505a76954592283455c0cce5c3f9fbde7d` (v1.7.5, 12 Desember 2026), di-rebrand dan diperkeras keamanannya. Lihat [NOTICE](NOTICE) untuk atribusi dan [SECURITY.md](SECURITY.md) untuk model ancaman serta rekomendasi pemakaian aman. README asli upstream disimpan sebagai `README.upstream.md` dan `README.upstream.zh-CN.md`.
+
+## Fitur
+
+- **Banyak akun terisolasi**: setiap akun Muse punya penyimpanan sesi sendiri (macOS `WKWebsiteDataStore` per akun, Windows folder WebView2 per akun), jadi cookie/login tidak tercampur. Pindah akun dengan satu klik.
+- **Pantau kuota**: sisa kuota mingguan dan kuota ekstra tiap akun, plus pindah cepat ke akun yang kuotanya paling segar, termasuk meneruskan konteks percakapan.
+- **Grup chat multi-akun**: beberapa akun Muse (dan API OpenAI-compatible / CLI lokal seperti Claude Code dan Codex) dalam satu grup, dengan mode paralel, review berurutan, dan relay antar-agent.
+- **Relay HP (Muse Relay)**: kendalikan akun dari HP lewat QR pairing — jalur LAN/Tailscale, atau relay Cloudflare Worker milikmu sendiri dengan enkripsi ujung-ke-ujung AES-256-GCM.
+- **Skill & plugin**: kelola `SKILL.md` dan plugin deklaratif (CSS/template/webhook, tanpa eksekusi JS dari manifest).
+- **Backup terenkripsi** `.musebackup` (AES-256-GCM + PBKDF2) dan sinkronisasi WebDAV terenkripsi.
+
+## Perubahan dari upstream
+
+Perbaikan keamanan hasil audit kode (commit sumber di atas):
+
+1. **Cek update otomatis mati secara default** di macOS dan Windows (sebelumnya menyala tiap 30 menit). Update manual tetap tersedia.
+2. **Jalur update dan relay diputus dari pengembang asli**: updater kini memeriksa rilis `henset11/muse-hub`, dan PWA mobile default menunjuk `https://henset11.github.io/muse-hub/mobile/` (host sendiri lewat GitHub Pages repo ini), bukan lagi Pages pengembang asli.
+3. **Passphrase backup baru minimum 12 karakter** (sebelumnya 4) di macOS, Windows, dan kode bersama. Backup lama tetap bisa dibuka dengan passphrase lamanya.
+4. **WebDAV Windows menolak HTTP publik** (setara macOS): HTTP hanya untuk localhost/LAN, agar password Basic tidak bocor di jaringan.
+5. **API key tidak dikirim lewat HTTP publik**: Base URL API OpenAI-compatible harus HTTPS, kecuali localhost/LAN (mis. Ollama lokal).
+6. **Peringatan konfirmasi sebelum impor** backup, plugin, dan file cookie lama — ketiganya bisa membawa konfigurasi perintah CLI, webhook, CSS, atau cookie sesi.
+7. **Peringatan relay LAN** di UI: jalur LAN memakai HTTP tanpa enkripsi, hanya aman di jaringan tepercaya/Tailscale.
+8. Rebrand nama tampilan menjadi **Muse Hub** (judul jendela, menu, nama aplikasi, installer). Identifier bundle (`com.lucaisgrowing.muse-switcher`), format backup, dan nama file penyimpanan sengaja **tidak** diubah agar data/sesi yang sudah ada tetap kompatibel.
+9. Workflow rilis Windows mengunggah file `.sha256` bersama installer (sebelumnya dibuat tapi tidak diunggah).
+
+Auto-approve persetujuan Muse tetap **mati secara default** — jangan diaktifkan (lihat SECURITY.md).
+
+## Cara build
+
+Prasyarat umum: Node.js 20+.
+
+### macOS (14+)
+
+```bash
+npm ci --ignore-scripts
+npm run build:app     # menghasilkan dist/Muse Hub.app
+npm start             # build lalu buka aplikasinya
+```
+
+Build macOS hanya memakai framework sistem (Swift/AppKit/WebKit), tanpa dependensi Swift pihak ketiga. Ikon aplikasi dibuat ulang otomatis oleh `scripts/build-app.sh` lewat `tools/render_icon.swift`.
+
+### Windows (10/11)
+
+```bash
+npm ci --ignore-scripts
+npm run build:win     # build UI + installer NSIS via Tauri
+```
+
+Membutuhkan Rust stable. Atau gunakan GitHub Actions: jalankan workflow **Build Windows Client** secara manual, atau push tag `v*` untuk membangun installer dan melampirkannya ke Release.
+
+### Relay HP (opsional)
+
+Deploy Cloudflare Worker milikmu sendiri dari folder `relay-worker/` (lihat README di folder itu), lalu isi alamatnya di aplikasi. Untuk PWA mobile, aktifkan GitHub Pages dari folder `docs/` repo ini, atau ubah `mobileBaseUrl` di pengaturan relay ke host milikmu.
+
+## Catatan file biner
+
+Snapshot awal repo ini diunggah lewat konektor GitHub Muse yang hanya menerima file teks UTF-8, sehingga file biner berikut **tidak ikut terunggah**: ikon PNG/ICO/ICNS (`icons/`, `windows/src-tauri/icons/`), ikon PWA (`docs/mobile/*.png`, `src/mobile/public/*.png`, `docs/favicon.png`, `docs/apple-touch-icon.png`), dan gambar showcase (`docs/assets/*.png`).
+
+Cara membuatnya kembali:
+
+- **macOS**: `scripts/build-app.sh` me-render ulang `AppIcon.icns` dan PNG ikon dari `tools/render_icon.swift`. Ikon tray (`trayTemplate.png`) perlu dibuat ulang atau diambil dari repo upstream.
+- **PWA**: `tools/render_pwa_icons.swift` membuat ikon PWA; sumber vektornya ada di `src/mobile/public/icon.svg` dan `docs/mobile/icon.svg`.
+- **Windows**: ikon Tauri di `windows/src-tauri/icons/` bisa dibuat dari PNG 512px dengan `npx @tauri-apps/cli icon <file.png>`; tanpa ikon ini build Windows akan gagal, jadi buat/ambil ikonnya dulu sebelum build.
+- Gambar showcase hanya untuk halaman `docs/` dan tidak dibutuhkan aplikasi.
+
+## Lisensi
+
+MIT — lihat [LICENSE](LICENSE) dan [NOTICE](NOTICE).
