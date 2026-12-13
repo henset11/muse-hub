@@ -172,6 +172,8 @@ export interface MuseDesktopApi {
     cfg: WebDavConfig,
     passphrase: string
   ) => Promise<{ snapshot: ManagerSnapshot; summary: SyncImportSummary }>;
+  /** Reset eksplisit store terkunci; argumen wajib persis "RESET". */
+  resetLockedStore: (confirmation: string) => Promise<ManagerSnapshot>;
 
   checkForUpdates: (silent?: boolean) => Promise<ManagerSnapshot>;
   installUpdate: () => Promise<ManagerSnapshot>;
@@ -313,6 +315,7 @@ export function createNativeMuseApi(): MuseDesktopApi {
     testWebDav: (cfg) => invoke("testWebDav", cfg),
     pushWebDav: (cfg, passphrase) => invoke("pushWebDav", cfg, passphrase),
     pullWebDav: (cfg, passphrase) => invoke("pullWebDav", cfg, passphrase),
+    resetLockedStore: (confirmation) => invoke("resetLockedStore", confirmation),
 
     checkForUpdates: (silent) => invoke("checkForUpdates", Boolean(silent)),
     installUpdate: () => invoke("installUpdate"),

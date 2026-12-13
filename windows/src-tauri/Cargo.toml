@@ -34,3 +34,8 @@ arboard = "3"
 open = "5"
 rfd = "0.15"
 dirs = "5"
+
+# DPAPI (CryptProtectData/CryptUnprotectData) untuk membungkus DEK store v4.
+# windows-sys 0.59 kompatibel dengan rust-version 1.82 di atas.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }

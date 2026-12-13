@@ -434,4 +434,11 @@ export interface ManagerSnapshot {
   downloads?: DownloadItemRecord[];
   relayState?: RelayState;
   pendingCliConfirmations?: PendingCliConfirmation[];
+  /**
+   * Mode terkunci store v4: berkas store ada tetapi tidak bisa
+   * didekripsi/dibaca (mis. dari mesin/pengguna lain atau rusak).
+   * Persist diblokir native dan berkas tidak ditimpa; renderer
+   * menampilkan banner pemulihan (impor backup/WebDAV atau reset).
+   */
+  storeLockedMessage?: string | null;
 }

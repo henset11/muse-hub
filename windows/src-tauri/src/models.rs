@@ -654,6 +654,11 @@ pub struct ManagerSnapshot {
   pub relay_state: RelayState,
   #[serde(default)]
   pub pending_cli_confirmations: Vec<PendingCliConfirmation>,
+  /// Pesan mode terkunci store v4: berkas store ada tetapi tidak bisa
+  /// didekripsi/dibaca, jadi persist diblokir dan berkas tidak ditimpa.
+  /// None = store normal. Renderer menampilkan banner pemulihan.
+  #[serde(default)]
+  pub store_locked_message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1052,13 +1057,35 @@ pub fn create_default_store() -> MuseStoreFile {
   }
 }
 
-pub fn load_store(path: &Path) -> MuseStoreFile {
-  let Ok(raw) = fs::read_to_string(path) else {
-    return create_default_store();
-  };
-  let Ok(mut parsed) = serde_json::from_str::<MuseStoreFile>(&raw) else {
-    return create_default_store();
-  };
+/// Kunci store v4 yang hidup di memori selama sesi: DEK + wrappedKey DPAPI.
+/// Dibuat saat migrasi legacy / store baru / reset / pemulihan impor, atau
+/// dibuka dari envelope yang ada saat load terenkripsi berhasil.
+#[derive(Clone)]
+pub struct StoreKeyMaterial {
+  pub dek: [u8; 32],
+  pub wrapped_key: String,
+}
+
+impl StoreKeyMaterial {
+  /// DEK acak baru yang langsung di-wrap DPAPI.
+  pub fn generate() -> Result<Self, String> {
+    let dek = crate::store_crypto::generate_dek();
+    let wrapped_key = crate::store_crypto::wrap_dek_dpapi(&dek)?;
+    Ok(Self { dek, wrapped_key })
+  }
+}
+
+/// Hasil load store v4. `locked_message` terisi berarti berkas store ada
+/// tetapi tidak bisa dibuka: store di memori hanya default sementara,
+/// persist WAJIB diblokir, dan berkas asli tidak boleh ditimpa sampai
+/// pengguna memulihkan lewat impor backup/WebDAV atau reset eksplisit.
+pub struct LoadedStore {
+  pub store: MuseStoreFile,
+  pub key: Option<StoreKeyMaterial>,
+  pub locked_message: Option<String>,
+}
+
+fn normalize_loaded_store(mut parsed: MuseStoreFile) -> MuseStoreFile {
   parsed.plugins = ensure_builtin_plugins(parsed.plugins);
   if parsed.skills.is_empty() {
     parsed.skills = default_skills(now_ms());
@@ -1072,18 +1099,279 @@ pub fn load_store(path: &Path) -> MuseStoreFile {
   parsed
 }
 
-pub fn save_store_atomic(store: &MuseStoreFile, path: &Path) {
-  if let Some(dir) = path.parent() {
-    let _ = fs::create_dir_all(dir);
+fn locked_store(message: String) -> LoadedStore {
+  LoadedStore {
+    store: create_default_store(),
+    key: None,
+    locked_message: Some(message),
   }
-  let Ok(json) = serde_json::to_string_pretty(store) else {
-    return;
+}
+
+const STORE_LOCKED_HINT: &str = "Berkas store tidak ditimpa dan perubahan tidak akan disimpan. Pulihkan dengan mengimpor backup .musebackup / menarik dari WebDAV, atau reset store secara eksplisit dari banner pemulihan (reset menghapus store lama).";
+
+/// Muat store dari disk (format v4 terenkripsi, migrasi legacy plaintext,
+/// atau default bila berkas belum ada).
+///
+/// - Berkas tidak ada: store default + DEK baru; envelope ditulis pada
+///   persist pertama.
+/// - Tanpa field `format` (legacy plaintext): parse, salin cadangan
+///   `*.pre-v4.bak`, tulis envelope v4 atomik, verifikasi dengan mendekripsi
+///   ulang berkas yang baru ditulis + parse. Cadangan plaintext dihapus
+///   setelah load terenkripsi berikutnya berhasil (bukan langsung), agar
+///   masih ada jalan pulih bila proses mati di tengah migrasi; ia tidak
+///   ditinggalkan permanen. Bila migrasi gagal di titik mana pun, berkas
+///   legacy dibiarkan utuh dan aplikasi masuk mode terkunci.
+/// - Envelope v4: unwrap DEK via DPAPI lalu dekripsi. Gagal (berkas dari
+///   pengguna/mesin lain, rusak, diubah) -> mode terkunci, berkas utuh.
+/// - Format asing / JSON rusak / gagal baca selain "tidak ada" -> terkunci.
+pub fn load_store(path: &Path) -> LoadedStore {
+  use crate::store_crypto::{
+    classify_store_bytes, decrypt_store_envelope, pre_v4_backup_path, remove_pre_v4_backup,
+    save_store_envelope_atomic, unwrap_dek_dpapi, StoreEnvelopeV4, StoreFileKind,
   };
-  let tmp = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4()));
-  if fs::write(&tmp, json).is_ok() {
-    if fs::rename(&tmp, path).is_err() {
-      let _ = fs::copy(&tmp, path);
-      let _ = fs::remove_file(&tmp);
+
+  let raw = match fs::read(path) {
+    Ok(bytes) => bytes,
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+      // Instalasi baru: default seperti sebelumnya, DEK dibuat sekarang
+      // agar persist pertama langsung menulis envelope terenkripsi.
+      return match StoreKeyMaterial::generate() {
+        Ok(key) => LoadedStore {
+          store: create_default_store(),
+          key: Some(key),
+          locked_message: None,
+        },
+        Err(e) => locked_store(format!(
+          "Gagal membuat kunci enkripsi store baru: {e}. {STORE_LOCKED_HINT}"
+        )),
+      };
     }
+    Err(e) => {
+      return locked_store(format!(
+        "Berkas store tidak bisa dibaca ({e}). {STORE_LOCKED_HINT}"
+      ));
+    }
+  };
+
+  match classify_store_bytes(&raw) {
+    Ok(StoreFileKind::EnvelopeV4) => {
+      let env: StoreEnvelopeV4 = match serde_json::from_slice(&raw) {
+        Ok(env) => env,
+        Err(_) => {
+          return locked_store(format!(
+            "Envelope store terenkripsi rusak dan tidak bisa dibaca. {STORE_LOCKED_HINT}"
+          ));
+        }
+      };
+      if env.key_wrap != "dpapi" {
+        return locked_store(format!(
+          "Store terenkripsi dengan pembungkus kunci \"{}\" yang tidak bisa dibuka di Windows (berkas mungkin berasal dari macOS). {STORE_LOCKED_HINT}",
+          env.key_wrap
+        ));
+      }
+      let Some(wrapped_key) = env.wrapped_key.clone() else {
+        return locked_store(format!(
+          "Envelope store tidak membawa wrappedKey DPAPI. {STORE_LOCKED_HINT}"
+        ));
+      };
+      let dek = match unwrap_dek_dpapi(&wrapped_key) {
+        Ok(dek) => dek,
+        Err(e) => return locked_store(format!("{e}. {STORE_LOCKED_HINT}")),
+      };
+      let plain = match decrypt_store_envelope(&env, &dek) {
+        Ok(plain) => plain,
+        Err(e) => return locked_store(format!("{e}. {STORE_LOCKED_HINT}")),
+      };
+      let parsed: MuseStoreFile = match serde_json::from_slice(&plain) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+          return locked_store(format!(
+            "Isi store setelah dekripsi tidak bisa dibaca. {STORE_LOCKED_HINT}"
+          ));
+        }
+      };
+      // Load terenkripsi berhasil: cadangan plaintext pra-v4 (bila masih
+      // ada dari migrasi sesi sebelumnya) sekarang aman dihapus.
+      remove_pre_v4_backup(path);
+      LoadedStore {
+        store: normalize_loaded_store(parsed),
+        key: Some(StoreKeyMaterial { dek, wrapped_key }),
+        locked_message: None,
+      }
+    }
+    Ok(StoreFileKind::LegacyPlaintext) => {
+      let parsed: MuseStoreFile = match serde_json::from_slice(&raw) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+          return locked_store(format!(
+            "Berkas store lama (plaintext) rusak dan tidak bisa dibaca. {STORE_LOCKED_HINT}"
+          ));
+        }
+      };
+      let store = normalize_loaded_store(parsed);
+      // Migrasi sekali jalan: cadangan plaintext dulu, baru envelope.
+      let backup_path = pre_v4_backup_path(path);
+      if let Err(e) = fs::write(&backup_path, &raw) {
+        return locked_store(format!(
+          "Migrasi enkripsi store dibatalkan: gagal menulis cadangan sementara {} ({e}); berkas lama dibiarkan utuh. {STORE_LOCKED_HINT}",
+          backup_path.display()
+        ));
+      }
+      let key = match StoreKeyMaterial::generate() {
+        Ok(key) => key,
+        Err(e) => {
+          return locked_store(format!(
+            "Migrasi enkripsi store dibatalkan: {e}; berkas lama dibiarkan utuh. {STORE_LOCKED_HINT}"
+          ));
+        }
+      };
+      let json = match serde_json::to_vec_pretty(&store) {
+        Ok(json) => json,
+        Err(e) => {
+          return locked_store(format!(
+            "Migrasi enkripsi store dibatalkan: serialisasi gagal ({e}); berkas lama dibiarkan utuh. {STORE_LOCKED_HINT}"
+          ));
+        }
+      };
+      if let Err(e) = save_store_envelope_atomic(&json, path, &key.dek, &key.wrapped_key) {
+        return locked_store(format!(
+          "Migrasi enkripsi store gagal saat menulis envelope: {e}. Cadangan plaintext sementara ada di {}. {STORE_LOCKED_HINT}",
+          backup_path.display()
+        ));
+      }
+      // Verifikasi: baca ulang berkas yang baru ditulis, dekripsi, parse.
+      // .bak sengaja belum dihapus di sini; ia dihapus pada load
+      // terenkripsi berikutnya yang berhasil (lihat cabang EnvelopeV4).
+      let verified = (|| -> Result<(), String> {
+        let written = fs::read(path).map_err(|e| e.to_string())?;
+        let env: StoreEnvelopeV4 =
+          serde_json::from_slice(&written).map_err(|_| "envelope hasil migrasi tidak terbaca".to_string())?;
+        let plain = decrypt_store_envelope(&env, &key.dek)?;
+        let _: MuseStoreFile =
+          serde_json::from_slice(&plain).map_err(|_| "isi hasil migrasi tidak terbaca".to_string())?;
+        Ok(())
+      })();
+      if let Err(e) = verified {
+        return locked_store(format!(
+          "Verifikasi migrasi enkripsi store gagal: {e}. Cadangan plaintext sementara ada di {} dan berkas tidak akan ditimpa. {STORE_LOCKED_HINT}",
+          backup_path.display()
+        ));
+      }
+      LoadedStore {
+        store,
+        key: Some(key),
+        locked_message: None,
+      }
+    }
+    Ok(StoreFileKind::UnknownFormat(format)) => locked_store(format!(
+      "Format berkas store {format} tidak dikenal versi aplikasi ini. {STORE_LOCKED_HINT}"
+    )),
+    Err(e) => locked_store(format!("Berkas store rusak: {e}. {STORE_LOCKED_HINT}")),
+  }
+}
+
+/// Simpan store sebagai envelope v4 terenkripsi (tmp + fsync + rename,
+/// nonce baru tiap save). Pemanggil wajib memblokir panggilan ini selama
+/// mode terkunci; fungsi ini sendiri tidak pernah menulis plaintext.
+pub fn save_store_atomic(
+  store: &MuseStoreFile,
+  path: &Path,
+  key: &StoreKeyMaterial,
+) -> Result<(), String> {
+  let json =
+    serde_json::to_vec_pretty(store).map_err(|e| format!("Serialisasi store gagal: {e}"))?;
+  crate::store_crypto::save_store_envelope_atomic(&json, path, &key.dek, &key.wrapped_key)
+}
+
+#[cfg(test)]
+mod store_v4_tests {
+  use super::*;
+  use crate::store_crypto::{
+    encrypt_store_plaintext, generate_dek, pre_v4_backup_path, StoreEnvelopeV4,
+  };
+
+  fn temp_store_path(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("muse-hub-store-test-{}-{tag}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    dir.join("muse-switcher-store.json")
+  }
+
+  #[test]
+  fn decrypt_failure_locks_and_does_not_overwrite() {
+    // Envelope valid secara struktur tetapi DEK-nya bukan milik berkas ini
+    // (simulasi berkas dari mesin lain / rusak): load harus terkunci dan
+    // byte berkas harus persis sama setelahnya.
+    let path = temp_store_path("locked");
+    let dek = generate_dek();
+    let env = encrypt_store_plaintext(
+      br#"{"version":3,"accounts":[]}"#,
+      &dek,
+      "dpapi",
+      Some("d3JhcHBlZA==".into()),
+    )
+    .unwrap();
+    let original = serde_json::to_vec_pretty(&env).unwrap();
+    fs::write(&path, &original).unwrap();
+
+    let loaded = load_store(&path);
+    assert!(loaded.locked_message.is_some(), "load harus masuk mode terkunci");
+    assert!(loaded.key.is_none());
+    assert_eq!(fs::read(&path).unwrap(), original, "berkas tidak boleh ditimpa");
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+  }
+
+  #[test]
+  fn corrupt_and_unknown_format_lock_without_overwrite() {
+    for (tag, content) in [
+      ("corrupt", &b"ini bukan json sama sekali"[..]),
+      ("unknown", &br#"{"format":"muse-hub-store-v99","version":99}"#[..]),
+      ("legacy-corrupt", &br#"{"version":"bukan-angka"}"#[..]),
+    ] {
+      let path = temp_store_path(tag);
+      fs::write(&path, content).unwrap();
+      let loaded = load_store(&path);
+      assert!(loaded.locked_message.is_some(), "{tag}: harus terkunci");
+      assert_eq!(fs::read(&path).unwrap(), content, "{tag}: berkas utuh");
+      let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+  }
+
+  #[cfg(not(windows))]
+  #[test]
+  fn legacy_migration_failure_on_non_windows_keeps_plaintext() {
+    // Di non-Windows DPAPI adalah stub yang error: migrasi legacy harus
+    // batal dengan mode terkunci dan berkas plaintext dibiarkan utuh
+    // (di Windows jalur yang sama menyelesaikan migrasi + verifikasi).
+    let path = temp_store_path("legacy");
+    let legacy = serde_json::to_vec_pretty(&create_default_store()).unwrap();
+    fs::write(&path, &legacy).unwrap();
+    let loaded = load_store(&path);
+    assert!(loaded.locked_message.is_some());
+    assert_eq!(fs::read(&path).unwrap(), legacy, "plaintext legacy utuh");
+    // Cadangan .pre-v4.bak sudah sempat ditulis sebelum kegagalan wrap.
+    assert_eq!(fs::read(pre_v4_backup_path(&path)).unwrap(), legacy);
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+  }
+
+  #[test]
+  fn save_then_envelope_shape_is_v4() {
+    // save_store_atomic selalu menulis envelope v4 (bukan plaintext),
+    // dengan wrappedKey yang diteruskan apa adanya.
+    let path = temp_store_path("save");
+    let key = StoreKeyMaterial {
+      dek: generate_dek(),
+      wrapped_key: "d3JhcHBlZA==".into(),
+    };
+    save_store_atomic(&create_default_store(), &path, &key).unwrap();
+    let raw = fs::read(&path).unwrap();
+    let env: StoreEnvelopeV4 = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(env.format, "muse-hub-store-v4");
+    assert_eq!(env.version, 4);
+    assert_eq!(env.key_wrap, "dpapi");
+    assert_eq!(env.wrapped_key.as_deref(), Some("d3JhcHBlZA=="));
+    let plain = crate::store_crypto::decrypt_store_envelope(&env, &key.dek).unwrap();
+    let parsed: MuseStoreFile = serde_json::from_slice(&plain).unwrap();
+    assert_eq!(parsed.version, 3);
+    let _ = fs::remove_dir_all(path.parent().unwrap());
   }
 }

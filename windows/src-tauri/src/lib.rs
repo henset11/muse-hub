@@ -4,6 +4,7 @@ mod manager;
 mod models;
 mod muse_scripts;
 mod relay;
+mod store_crypto;
 mod updater;
 
 use manager::AppManager;

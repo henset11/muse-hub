@@ -17,7 +17,7 @@ use crate::models::{
   AccountPageError, BackupPayload, CookieSpec, DownloadItemRecord, ExternalAgentRecord,
   GroupChatMessage, GroupChatRecord, GroupMemberRole, GroupSharedSkill, ManagerSnapshot, MemberKey,
   MuseAccountRecord, MuseStoreFile, PendingCliConfirmation, PluginSlashCommand, QuickPromptRecord,
-  QuotaDetail, RelayState,
+  QuotaDetail, RelayState, StoreKeyMaterial,
   SiteAdapterConfig, SiteAdaptersSnapshot, SkillRecord, SyncImportSummary, UpdateState,
   WebDavConfig,
 };
@@ -190,6 +190,11 @@ struct InnerState {
   pending_cli_gates: Vec<PendingCliGate>,
   /// Kunci cli_trust_key yang dipercaya sampai aplikasi ditutup (in-memory).
   trusted_cli_keys: HashSet<String>,
+  /// Kunci store v4 (DEK + wrappedKey DPAPI) selama sesi. None = mode
+  /// terkunci: persist diblokir agar berkas store asli tidak ditimpa.
+  store_key: Option<StoreKeyMaterial>,
+  /// Pesan mode terkunci store untuk banner pemulihan renderer.
+  store_locked_message: Option<String>,
 }
 
 pub struct AppManager {
@@ -204,7 +209,10 @@ impl AppManager {
     let skills_dir = base.join("skills");
     let _ = fs::create_dir_all(&skills_dir);
     let store_path = base.join("muse-switcher-store.json");
-    let store = load_store(&store_path);
+    let loaded = load_store(&store_path);
+    let store = loaded.store;
+    let store_key = loaded.key;
+    let store_locked_message = loaded.locked_message;
     let active_account_id = store
       .last_active_account_id
       .clone()
@@ -245,6 +253,8 @@ impl AppManager {
         relay_state: RelayState::idle(17420),
         pending_cli_gates: Vec::new(),
         trusted_cli_keys: HashSet::new(),
+        store_key,
+        store_locked_message,
       }),
     }
   }
@@ -314,7 +324,37 @@ impl AppManager {
         .iter()
         .map(|g| g.info.clone())
         .collect(),
+      store_locked_message: st.store_locked_message.clone(),
     }
+  }
+
+  /// Tulis store ke disk bila tidak terkunci. Mode terkunci (store_key
+  /// None) memblokir persist sepenuhnya: berkas asli tidak pernah ditimpa
+  /// sampai pemulihan impor/reset berhasil. Error tulis ditampilkan
+  /// sebagai notice, bukan mengunci permanen (persist berikutnya mencoba lagi).
+  fn persist_locked(st: &mut InnerState) {
+    let Some(key) = st.store_key.clone() else {
+      return;
+    };
+    if let Err(e) = save_store_atomic(&st.store, &st.store_path, &key) {
+      st.notice = Some(format!("Gagal menyimpan store terenkripsi: {e}"));
+    }
+  }
+
+  /// Buka mode terkunci setelah pemulihan (impor backup/WebDAV berhasil):
+  /// buat DEK baru dan tulis envelope v4 menimpa berkas lama yang tidak
+  /// bisa dibuka. Hanya dipanggil setelah payload pemulihan terdekripsi
+  /// dan tergabung; kegagalan di sini mengembalikan mode terkunci.
+  fn unlock_store_after_recovery(st: &mut InnerState) -> Result<(), String> {
+    if st.store_locked_message.is_none() {
+      return Ok(());
+    }
+    let key = StoreKeyMaterial::generate()?;
+    save_store_atomic(&st.store, &st.store_path, &key)?;
+    crate::store_crypto::remove_pre_v4_backup(&st.store_path);
+    st.store_key = Some(key);
+    st.store_locked_message = None;
+    Ok(())
   }
 
   fn emit_snapshot_value(app: &AppHandle, snap: &ManagerSnapshot) {
@@ -337,8 +377,8 @@ impl AppManager {
 
   async fn persist_and_emit(&self, app: &AppHandle) -> ManagerSnapshot {
     let snap = {
-      let st = self.inner.lock().await;
-      save_store_atomic(&st.store, &st.store_path);
+      let mut st = self.inner.lock().await;
+      Self::persist_locked(&mut st);
       Self::make_snapshot_locked(&st)
     };
     Self::emit_snapshot_value(app, &snap);
@@ -2624,6 +2664,12 @@ impl AppManager {
           let raw = fs::read(&path).map_err(|e| e.to_string())?;
           let payload = decrypt_backup_envelope(&raw, pass)?;
           let summary = self.merge_backup_payload(app, payload).await;
+          // Pemulihan mode terkunci: impor yang berhasil membuka kunci
+          // dengan DEK baru (berkas lama yang tak terbaca digantikan).
+          {
+            let mut st = self.inner.lock().await;
+            Self::unlock_store_after_recovery(&mut st)?;
+          }
           let snap = self.persist_and_emit(app).await;
           return Ok(json!({ "snapshot": snap, "summary": summary }));
         }
@@ -2680,7 +2726,7 @@ impl AppManager {
         {
           let mut st = self.inner.lock().await;
           st.store.settings.webdav = cfg.clone();
-          save_store_atomic(&st.store, &st.store_path);
+          Self::persist_locked(&mut st);
         }
         Ok(serde_json::to_value(test_webdav_connection(&cfg).await?).unwrap())
       }
@@ -2691,7 +2737,7 @@ impl AppManager {
         {
           let mut st = self.inner.lock().await;
           st.store.settings.webdav = cfg.clone();
-          save_store_atomic(&st.store, &st.store_path);
+          Self::persist_locked(&mut st);
         }
         let payload = self.build_backup_payload().await;
         let res = push_encrypted_webdav(&cfg, &payload, pass).await?;
@@ -2709,12 +2755,45 @@ impl AppManager {
         {
           let mut st = self.inner.lock().await;
           st.store.settings.webdav = cfg.clone();
-          save_store_atomic(&st.store, &st.store_path);
+          Self::persist_locked(&mut st);
         }
         let payload = pull_encrypted_webdav(&cfg, pass).await?;
         let summary = self.merge_backup_payload(app, payload).await;
+        // Pemulihan mode terkunci lewat WebDAV, sama seperti impor backup.
+        {
+          let mut st = self.inner.lock().await;
+          Self::unlock_store_after_recovery(&mut st)?;
+        }
         let snap = self.persist_and_emit(app).await;
         Ok(json!({ "snapshot": snap, "summary": summary }))
+      }
+
+      // Reset eksplisit store yang terkunci. Hanya jalan dari banner
+      // pemulihan setelah konfirmasi UI; argumen wajib persis "RESET"
+      // agar tidak bisa terpicu tidak sengaja. Berkas lama yang tidak
+      // bisa dibuka dihapus dan diganti envelope v4 baru berisi store
+      // default di memori (akun/grup/pengaturan lama hilang).
+      "resetLockedStore" => {
+        if arg0.as_str() != Some("RESET") {
+          return Err("Reset store dibatalkan: konfirmasi tidak valid".into());
+        }
+        {
+          let mut st = self.inner.lock().await;
+          if st.store_locked_message.is_none() {
+            return Err("Store tidak sedang terkunci; reset tidak diperlukan".into());
+          }
+          let key = StoreKeyMaterial::generate()?;
+          save_store_atomic(&st.store, &st.store_path, &key)?;
+          crate::store_crypto::remove_pre_v4_backup(&st.store_path);
+          st.store_key = Some(key);
+          st.store_locked_message = None;
+          st.notice = Some(
+            "Store lama yang terkunci telah direset. Store baru terenkripsi (v4) telah dibuat."
+              .into(),
+          );
+        }
+        let snap = self.persist_and_emit(app).await;
+        Ok(serde_json::to_value(snap).unwrap())
       }
 
       _ => Err(format!("Metode tidak dikenal: {method}")),

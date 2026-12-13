@@ -27,6 +27,7 @@ swiftc -O \
   -framework WebKit \
   -framework Network \
   -framework CryptoKit \
+  -framework Security \
   -framework UniformTypeIdentifiers \
   -framework UserNotifications \
   "$ROOT_DIR/macos/Sources/Models.swift" \

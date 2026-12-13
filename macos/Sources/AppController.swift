@@ -534,6 +534,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
   private var pendingCliGates: [(info: PendingCliConfirmation, trustKey: String, continuation: CheckedContinuation<CliConfirmDecision, Never>)] = []
   /// Kunci kepercayaan "grup ini sesi ini" (in-memory, hilang saat app ditutup).
   private var trustedCliKeys: Set<String> = []
+  /// Pesan mode terkunci store v4; non-nil = persist diblokir dan berkas
+  /// store asli tidak ditimpa sampai pemulihan impor/reset berhasil.
+  private var storeLockedMessage: String?
 
   private var probeTimer: Timer?
   private var silentSyncTimer: Timer?
@@ -565,7 +568,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     self.storeUrl = userDataDir.appendingPathComponent("muse-switcher-store.json")
     self.skillsDir = userDataDir.appendingPathComponent("skills", isDirectory: true)
     try? FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
-    self.store = StorePersistence.load(from: storeUrl)
+    let loadedStore = StorePersistence.load(from: storeUrl)
+    self.store = loadedStore.store
+    self.storeLockedMessage = loadedStore.lockedMessage
     super.init()
 
     if let last = store.lastActiveAccountId, store.accounts.contains(where: { $0.id == last }) {
@@ -1355,13 +1360,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       updateState: updateState,
       downloads: downloadItems,
       relayState: relayState,
-      pendingCliConfirmations: pendingCliGates.map(\.info)
+      pendingCliConfirmations: pendingCliGates.map(\.info),
+      storeLockedMessage: storeLockedMessage
     )
+  }
+
+  /// Tulis store ke disk bila tidak terkunci. Mode terkunci memblokir
+  /// persist sepenuhnya: berkas asli tidak pernah ditimpa sampai
+  /// pemulihan impor/reset berhasil. Kegagalan tulis saat tidak
+  /// terkunci (mis. Keychain menolak membuat DEK pada instalasi baru)
+  /// masuk mode terkunci agar tidak ada perubahan yang hilang diam-diam
+  /// dan tidak ada plaintext yang ditulis sebagai jalan pintas.
+  func persistStore() {
+    guard storeLockedMessage == nil else { return }
+    if !StorePersistence.saveAtomic(store, to: storeUrl) {
+      storeLockedMessage =
+        "Gagal menyimpan store terenkripsi (akses Keychain mungkin ditolak). \(StorePersistence.lockedHint)"
+    }
+  }
+
+  /// Buka mode terkunci setelah pemulihan (impor backup/WebDAV berhasil):
+  /// DEK Keychain diganti baru dan envelope v4 ditulis menimpa berkas
+  /// lama yang tidak bisa dibuka. Hanya dipanggil setelah payload
+  /// pemulihan terdekripsi dan tergabung.
+  func unlockStoreAfterRecovery() throws {
+    guard storeLockedMessage != nil else { return }
+    guard let dek = StorePersistence.replaceDekForRecovery() else {
+      throw AppError("Pemulihan gagal: tidak bisa membuat kunci store baru di Keychain")
+    }
+    guard StorePersistence.saveAtomic(store, to: storeUrl, dek: dek) else {
+      throw AppError("Pemulihan gagal: tidak bisa menulis store terenkripsi baru")
+    }
+    StorePersistence.removePreV4Backup(for: storeUrl)
+    storeLockedMessage = nil
   }
 
   @discardableResult
   func persistAndEmit() -> ManagerSnapshot {
-    StorePersistence.saveAtomic(store, to: storeUrl)
+    persistStore()
     let snap = makeSnapshot()
     emitSnapshot(snap)
     return snap
@@ -2046,7 +2082,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       layoutWebViews()
       let snap = makeSnapshot()
       emitSnapshot(snap)
-      StorePersistence.saveAtomic(store, to: storeUrl)
+      persistStore()
       Task { @MainActor [weak self] in
         guard let self, !self.isQuitting else { return }
         await self.probeAccountView(accountId, forceQuota: false)
@@ -3112,6 +3148,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         let raw = try Data(contentsOf: url)
         let payload = try decryptBackupEnvelope(raw, passphrase: pass)
         let summary = await mergeBackupPayload(payload)
+        // Pemulihan mode terkunci: impor yang berhasil membuka kunci
+        // dengan DEK Keychain baru (berkas lama digantikan).
+        try unlockStoreAfterRecovery()
         notice = "增量导入完成：新增 \(summary.addedAccounts) 个账号、\(summary.mergedSkills) 个技能"
         let snap = persistAndEmit()
         Task { @MainActor [weak self] in
@@ -3154,14 +3193,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     case "testWebDav":
       let cfg = try decodeArg(args.first, as: WebDavConfig.self)
       store.settings.webdav = cfg
-      StorePersistence.saveAtomic(store, to: storeUrl)
+      persistStore()
       return try toJsonObj(try await testWebDavConnection(cfg))
 
     case "pushWebDav":
       let cfg = try decodeArg(args.first, as: WebDavConfig.self)
       let pass = (args[1] as? String) ?? ""
       store.settings.webdav = cfg
-      StorePersistence.saveAtomic(store, to: storeUrl)
+      persistStore()
       let res = try await pushEncryptedWebDav(cfg, payload: await buildBackupPayload(), passphrase: pass)
       notice = "已加密上传 \(res.accountCount) 个账号至 WebDAV"
       emitSnapshot()
@@ -3171,11 +3210,35 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       let cfg = try decodeArg(args.first, as: WebDavConfig.self)
       let pass = (args[1] as? String) ?? ""
       store.settings.webdav = cfg
-      StorePersistence.saveAtomic(store, to: storeUrl)
+      persistStore()
       let payload = try await pullEncryptedWebDav(cfg, passphrase: pass)
       let summary = await mergeBackupPayload(payload)
+      // Pemulihan mode terkunci lewat WebDAV, sama seperti impor backup.
+      try unlockStoreAfterRecovery()
       notice = "WebDAV 拉取合并完成：新增 \(summary.addedAccounts) 账号"
       return ["snapshot": try toJsonObj(persistAndEmit()), "summary": try toJsonObj(summary)]
+
+    case "resetLockedStore":
+      // Reset eksplisit store yang terkunci. Hanya jalan dari banner
+      // pemulihan setelah konfirmasi UI; argumen wajib persis "RESET"
+      // agar tidak bisa terpicu tidak sengaja. Berkas lama yang tidak
+      // bisa dibuka diganti envelope v4 baru berisi store di memori.
+      guard (args.first as? String) == "RESET" else {
+        throw AppError("Reset store dibatalkan: konfirmasi tidak valid")
+      }
+      guard storeLockedMessage != nil else {
+        throw AppError("Store tidak sedang terkunci; reset tidak diperlukan")
+      }
+      guard let dek = StorePersistence.replaceDekForRecovery() else {
+        throw AppError("Reset gagal: tidak bisa membuat kunci store baru di Keychain")
+      }
+      guard StorePersistence.saveAtomic(store, to: storeUrl, dek: dek) else {
+        throw AppError("Reset gagal: tidak bisa menulis store terenkripsi baru")
+      }
+      StorePersistence.removePreV4Backup(for: storeUrl)
+      storeLockedMessage = nil
+      notice = "Store lama yang terkunci telah direset. Store baru terenkripsi (v4) telah dibuat."
+      return try toJsonObj(persistAndEmit())
 
     default:
       throw AppError("未知方法: \(method)")

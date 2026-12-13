@@ -938,6 +938,29 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
 const GITHUB_REPO_URL = "https://github.com/henset11/muse-hub";
 const GITHUB_ISSUE_URL = "https://github.com/henset11/muse-hub/issues/new";
 
+// Banner mode terkunci store v4: berkas store tidak bisa didekripsi/dibaca,
+// persist diblokir native, berkas asli tidak ditimpa. Pemulihan: impor
+// backup .musebackup (passphrase di banner ini), tarik WebDAV dari halaman
+// Sinkronisasi, atau reset eksplisit dengan konfirmasi.
+function renderStoreLockedBanner(): string {
+  const msg = snapshot?.storeLockedMessage;
+  if (!msg) return "";
+  return `
+    <div class="store-locked-banner" role="alert">
+      <div class="store-locked-text">
+        <strong>${esc(bi("Store terkunci — perubahan tidak disimpan", "Store locked — changes are not saved"))}</strong>
+        <span>${esc(msg)}</span>
+        <span>${esc(bi("Impor backup .musebackup di sini, atau tarik dari WebDAV di halaman Sinkronisasi. Reset menghapus store lama yang tidak bisa dibuka.", "Import a .musebackup here, or pull from WebDAV on the Sync page. Reset deletes the unreadable old store."))}</span>
+      </div>
+      <div class="store-locked-actions">
+        <input id="store-locked-passphrase" class="input" type="password" placeholder="${esc(bi("Passphrase backup…", "Backup passphrase…"))}" value="${esc(syncPassphrase)}" />
+        <button class="btn sm primary" id="btn-store-locked-import">${esc(bi("Impor Backup & Pulihkan", "Import Backup & Recover"))}</button>
+        <button class="btn sm danger" id="btn-store-locked-reset">${esc(bi("Reset Store…", "Reset Store…"))}</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderSidebarCommunityBanner(): string {
   return `
     <div class="gh-dock">
@@ -3034,6 +3057,7 @@ function render(): void {
   root.innerHTML = `
     <div class="app-frame">
       ${renderTopBar()}
+      ${renderStoreLockedBanner()}
       <div class="workspace">
         ${miniMode ? "" : renderSidebar()}
         ${stageHtml}
@@ -3962,6 +3986,23 @@ function bindEvents(): void {
       syncPassphrase = syncPassInp.value;
     });
   }
+
+  // Banner pemulihan store terkunci (lihat renderStoreLockedBanner).
+  const lockedPassInp = document.getElementById("store-locked-passphrase") as HTMLInputElement | null;
+  if (lockedPassInp) {
+    lockedPassInp.addEventListener("input", () => {
+      syncPassphrase = lockedPassInp.value;
+    });
+  }
+  document.getElementById("btn-store-locked-import")?.addEventListener("click", () => {
+    if (!window.confirm("Peringatan keamanan: file backup dapat berisi konfigurasi perintah CLI, plugin, webhook, dan cookie. Hanya impor backup buatanmu sendiri dari sumber tepercaya. Impor yang berhasil akan menggantikan store lama yang terkunci. Lanjutkan?")) return;
+    void runAction(() => api.importEncryptedBackup(syncPassphrase));
+  });
+  document.getElementById("btn-store-locked-reset")?.addEventListener("click", () => {
+    if (!window.confirm("Reset store terkunci? Store lama yang tidak bisa dibuka (akun, grup, pengaturan, API key di dalamnya) akan dihapus permanen dan diganti store baru terenkripsi. Tindakan ini tidak bisa dibatalkan.")) return;
+    if (!window.confirm("Yakin? Bila kamu masih punya backup .musebackup atau salinan WebDAV, impor/pull lebih aman daripada reset.")) return;
+    void runAction(() => api.resetLockedStore("RESET"));
+  });
   const readWebDavForm = () => ({
     url: (document.getElementById("wd-url") as HTMLInputElement)?.value || "",
     username: (document.getElementById("wd-user") as HTMLInputElement)?.value || "",

@@ -34,6 +34,8 @@ Perbaikan keamanan hasil audit kode (commit sumber di atas):
 
 11. **Gerbang konfirmasi CLI grup** (Windows + macOS): CLI lokal dari chat grup hanya jalan tanpa tanya bila diminta eksplisit dari desktop (`@NamaCLI`/`@cli`/`@semua`/`@all`, chip target/saluran CLI, atau retry desktop). Pemicu implisit (tanpa mention/target), dari HP lewat relay, atau dari agent/tahap lanjutan (review kritik/sintesis, estafet A2A, pengganti failover) wajib disetujui di modal desktop (Tolak / Izinkan sekali / Percaya grup ini sesi ini); timeout 5 menit = tolak. Kepercayaan sesi terikat grup+agent+command/args/folder kerja dan hilang saat aplikasi ditutup. Lihat SECURITY.md.
 
+12. **Enkripsi store lokal v4** (Windows + macOS): seluruh `muse-switcher-store.json` dienkripsi AES-256-GCM; kunci (DEK) di-wrap DPAPI scope pengguna saat ini di Windows dan disimpan di Keychain (`AfterFirstUnlockThisDeviceOnly`) di macOS. Store plaintext lama dimigrasi otomatis sekali jalan (cadangan `.pre-v4.bak` sementara, dihapus setelah load terenkripsi berikutnya berhasil). Berkas yang tidak bisa didekripsi (mis. dari mesin lain) masuk mode terkunci fail-closed: tidak ditimpa, perubahan tidak disimpan, pemulihan lewat impor backup/WebDAV atau reset eksplisit dari banner. Format backup/WebDAV tidak berubah; untuk pindah mesin gunakan backup `.musebackup`. Lihat SECURITY.md.
+
 Auto-approve persetujuan Muse tetap **mati secara default** — jangan diaktifkan (lihat SECURITY.md).
 
 ## Cara build

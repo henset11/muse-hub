@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 struct MemberKey: Codable, Equatable, Hashable {
   var kind: String // "muse" | "api" | "cli"
@@ -651,6 +653,10 @@ struct ManagerSnapshot: Codable {
   var downloads: [DownloadItemRecord]
   var relayState: RelayState
   var pendingCliConfirmations: [PendingCliConfirmation] = []
+  /// Pesan mode terkunci store v4: berkas store ada tetapi tidak bisa
+  /// didekripsi/dibaca, jadi persist diblokir dan berkas tidak ditimpa.
+  /// nil = store normal. Renderer menampilkan banner pemulihan.
+  var storeLockedMessage: String? = nil
 }
 
 func defaultQuickPrompts() -> [QuickPromptRecord] {
@@ -962,7 +968,39 @@ func resolveAdapterForHost(_ overrides: [SiteAdapterConfig], host: String) -> Si
   return adapters.first(where: { $0.id == "generic" }) ?? builtinSiteAdapters()[1]
 }
 
+/// Envelope store terenkripsi v4. Seluruh isi MuseStoreFile (termasuk API
+/// key, password WebDAV, token/kunci relay, kredensial proxy) dienkripsi
+/// AES-256-GCM dengan DEK acak 32 byte; nonce (iv) baru tiap save.
+/// Di macOS DEK disimpan di Keychain (generic password), BUKAN di berkas,
+/// jadi tidak ada field wrappedKey (field itu khusus Windows/DPAPI).
+struct StoreEnvelopeV4: Codable {
+  var format: String
+  var version: Int
+  /// "keychain" (macOS) | "dpapi" (Windows)
+  var keyWrap: String
+  var wrappedKey: String?
+  var iv: String
+  var tag: String
+  var ciphertext: String
+}
+
+/// Hasil load store v4. `lockedMessage` terisi berarti berkas store ada
+/// tetapi tidak bisa dibuka: store di memori hanya default sementara,
+/// persist WAJIB diblokir, dan berkas asli tidak boleh ditimpa sampai
+/// pengguna memulihkan lewat impor backup/WebDAV atau reset eksplisit.
+struct LoadedStore {
+  var store: MuseStoreFile
+  var lockedMessage: String?
+}
+
 enum StorePersistence {
+  static let formatV4 = "muse-hub-store-v4"
+  /// Service/account item Keychain berisi DEK store v4.
+  static let keychainService = "com.lucaisgrowing.muse-switcher"
+  static let keychainAccount = "store-dek-v4"
+  static let lockedHint =
+    "Berkas store tidak ditimpa dan perubahan tidak akan disimpan. Pulihkan dengan mengimpor backup .musebackup / menarik dari WebDAV, atau reset store secara eksplisit dari banner pemulihan (reset menghapus store lama)."
+
   static func createDefaultStore() -> MuseStoreFile {
     let ts = nowMs()
     return MuseStoreFile(
@@ -978,11 +1016,24 @@ enum StorePersistence {
     )
   }
 
-  static func load(from url: URL) -> MuseStoreFile {
-    guard let data = try? Data(contentsOf: url),
-          var parsed = try? JSONDecoder().decode(MuseStoreFile.self, from: data) else {
-      return createDefaultStore()
-    }
+  /// Path cadangan plaintext sementara selama migrasi legacy -> v4.
+  static func preV4BackupUrl(for url: URL) -> URL {
+    URL(fileURLWithPath: url.path + ".pre-v4.bak")
+  }
+
+  static func removePreV4Backup(for url: URL) {
+    try? FileManager.default.removeItem(at: preV4BackupUrl(for: url))
+  }
+
+  private static func locked(_ message: String) -> LoadedStore {
+    LoadedStore(store: createDefaultStore(), lockedMessage: message)
+  }
+
+  /// Normalisasi store hasil parse (legacy maupun terdekripsi), sama
+  /// seperti perilaku load lama. Mengembalikan juga flag migrasi versi
+  /// model (<2/<3) agar pemanggil tahu isi berubah dari berkas asal.
+  private static func normalize(_ input: MuseStoreFile) -> (store: MuseStoreFile, migrated: Bool) {
+    var parsed = input
     parsed.plugins = ensureBuiltinPlugins(parsed.plugins)
     if parsed.skills.isEmpty { parsed.skills = defaultSkills() }
     var migrated = false
@@ -1010,28 +1061,254 @@ enum StorePersistence {
         parsed.accounts[i].autoAlias = true
       }
     }
-    if migrated {
-      saveAtomic(parsed, to: url)
-    }
-    return parsed
+    return (parsed, migrated)
   }
 
-  static func saveAtomic(_ store: MuseStoreFile, to url: URL) {
-    let dir = url.deletingLastPathComponent()
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  /// Muat store dari disk (envelope v4, migrasi legacy plaintext, atau
+  /// default bila berkas belum ada). Lihat LoadedStore untuk mode terkunci.
+  static func load(from url: URL) -> LoadedStore {
+    guard FileManager.default.fileExists(atPath: url.path) else {
+      // Instalasi baru: default seperti sebelumnya. DEK Keychain dibuat
+      // pada save pertama; bila Keychain menolak, save gagal dan
+      // persistAndEmit mengunci (lihat AppController).
+      return LoadedStore(store: createDefaultStore(), lockedMessage: nil)
+    }
+    guard let data = try? Data(contentsOf: url) else {
+      return locked("Berkas store tidak bisa dibaca. \(lockedHint)")
+    }
+    guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+      return locked("Berkas store rusak: bukan objek JSON yang valid. \(lockedHint)")
+    }
+
+    if let format = obj["format"] {
+      // Ada field format: harus envelope v4 yang dikenal.
+      guard (format as? String) == formatV4,
+            let env = try? JSONDecoder().decode(StoreEnvelopeV4.self, from: data),
+            env.version == 4 else {
+        return locked("Format berkas store \(format) tidak dikenal versi aplikasi ini. \(lockedHint)")
+      }
+      guard env.keyWrap == "keychain" else {
+        return locked(
+          "Store terenkripsi dengan pembungkus kunci \"\(env.keyWrap)\" yang tidak bisa dibuka di macOS (berkas mungkin berasal dari Windows). \(lockedHint)")
+      }
+      guard let dek = keychainLoadDek() else {
+        return locked(
+          "Kunci enkripsi store (DEK) tidak ditemukan di Keychain atau akses Keychain ditolak, jadi store tidak bisa dibuka. \(lockedHint)")
+      }
+      guard let plain = decryptEnvelope(env, dek: dek) else {
+        return locked(
+          "Dekripsi store gagal: kunci Keychain tidak cocok atau berkas rusak/diubah (berkas mungkin berasal dari mesin lain). \(lockedHint)")
+      }
+      guard let parsed = try? JSONDecoder().decode(MuseStoreFile.self, from: plain) else {
+        return locked("Isi store setelah dekripsi tidak bisa dibaca. \(lockedHint)")
+      }
+      // Load terenkripsi berhasil: cadangan plaintext pra-v4 (bila masih
+      // ada dari migrasi sesi sebelumnya) sekarang aman dihapus.
+      removePreV4Backup(for: url)
+      let normalized = normalize(parsed)
+      if normalized.migrated {
+        // Migrasi versi model lama: tulis ulang terenkripsi; kegagalan
+        // tulis tidak mengunci karena isi di memori tetap valid dan
+        // persist berikutnya akan mencoba lagi.
+        _ = saveAtomic(normalized.store, to: url)
+      }
+      return LoadedStore(store: normalized.store, lockedMessage: nil)
+    }
+
+    // Tanpa field format: plaintext legacy, migrasi sekali jalan.
+    guard let parsed = try? JSONDecoder().decode(MuseStoreFile.self, from: data) else {
+      return locked("Berkas store lama (plaintext) rusak dan tidak bisa dibaca. \(lockedHint)")
+    }
+    let store = normalize(parsed).store
+    // Cadangan plaintext dulu, baru envelope. .bak dihapus setelah load
+    // terenkripsi berikutnya berhasil (bukan langsung), agar masih ada
+    // jalan pulih bila proses mati di tengah migrasi; ia tidak
+    // ditinggalkan permanen.
+    let backupUrl = preV4BackupUrl(for: url)
+    do {
+      try data.write(to: backupUrl, options: [])
+    } catch {
+      return locked(
+        "Migrasi enkripsi store dibatalkan: gagal menulis cadangan sementara \(backupUrl.path); berkas lama dibiarkan utuh. \(lockedHint)")
+    }
+    // DEK: pakai yang sudah ada di Keychain bila ada (mis. migrasi ulang
+    // setelah reset parsial), kalau tidak buat dan simpan yang baru.
+    // Kegagalan Keychain membatalkan migrasi dan mengunci, berkas legacy utuh.
+    let dek: Data
+    if let existing = keychainLoadDek() {
+      dek = existing
+    } else if let created = keychainCreateDek() {
+      dek = created
+    } else {
+      return locked(
+        "Migrasi enkripsi store dibatalkan: gagal menyimpan kunci (DEK) ke Keychain; berkas lama dibiarkan utuh. \(lockedHint)")
+    }
+    guard saveAtomic(store, to: url, dek: dek) else {
+      return locked(
+        "Migrasi enkripsi store gagal saat menulis envelope. Cadangan plaintext sementara ada di \(backupUrl.path). \(lockedHint)")
+    }
+    // Verifikasi: baca ulang berkas yang baru ditulis, dekripsi, parse.
+    let verified: Bool = {
+      guard let written = try? Data(contentsOf: url),
+            let env = try? JSONDecoder().decode(StoreEnvelopeV4.self, from: written),
+            let plain = decryptEnvelope(env, dek: dek),
+            (try? JSONDecoder().decode(MuseStoreFile.self, from: plain)) != nil else {
+        return false
+      }
+      return true
+    }()
+    guard verified else {
+      return locked(
+        "Verifikasi migrasi enkripsi store gagal. Cadangan plaintext sementara ada di \(backupUrl.path) dan berkas tidak akan ditimpa. \(lockedHint)")
+    }
+    return LoadedStore(store: store, lockedMessage: nil)
+  }
+
+  /// Simpan store sebagai envelope v4 terenkripsi (tmp + fsync + rename,
+  /// nonce baru tiap save). Mengembalikan false bila gagal (mis. Keychain
+  /// menolak); pemanggil memutuskan mode terkunci. Tidak pernah menulis
+  /// plaintext.
+  @discardableResult
+  static func saveAtomic(_ store: MuseStoreFile, to url: URL) -> Bool {
+    // DEK dari Keychain; buat baru hanya bila belum ada sama sekali
+    // (instalasi baru / setelah reset). Bila item ada tetapi tidak bisa
+    // dibaca, keychainLoadDek nil dan kita TIDAK menimpa item itu dengan
+    // DEK baru di sini, karena envelope lama akan jadi tak terbaca;
+    // pembuatan DEK baru hanya lewat jalur pemulihan/reset eksplisit
+    // (replaceDekForRecovery) atau migrasi/instalasi baru di bawah.
+    if let dek = keychainLoadDek() {
+      return saveAtomic(store, to: url, dek: dek)
+    }
+    if keychainItemExists() {
+      return false
+    }
+    guard let dek = keychainCreateDek() else { return false }
+    return saveAtomic(store, to: url, dek: dek)
+  }
+
+  @discardableResult
+  static func saveAtomic(_ store: MuseStoreFile, to url: URL, dek: Data) -> Bool {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    guard let data = try? encoder.encode(store) else { return }
+    guard let plain = try? encoder.encode(store),
+          let env = encryptEnvelope(plain, dek: dek),
+          let data = try? encoder.encode(env) else {
+      return false
+    }
+    return writeAtomicFsync(data, to: url)
+  }
+
+  /// Tulis byte atomik: tmp di direktori yang sama, fsync tmp, rename.
+  static func writeAtomicFsync(_ data: Data, to url: URL) -> Bool {
+    let dir = url.deletingLastPathComponent()
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let tmp = dir.appendingPathComponent(".muse-store.tmp.\(UUID().uuidString)")
     do {
-      try data.write(to: tmp, options: .atomic)
+      try data.write(to: tmp, options: [])
+      // fsync sebelum rename agar isi sudah di disk, bukan hanya cache OS.
+      let handle = try FileHandle(forWritingTo: tmp)
+      try handle.synchronize()
+      try handle.close()
       if FileManager.default.fileExists(atPath: url.path) {
         _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
       } else {
         try FileManager.default.moveItem(at: tmp, to: url)
       }
+      return true
     } catch {
       try? FileManager.default.removeItem(at: tmp)
+      return false
     }
+  }
+
+  private static func encryptEnvelope(_ plain: Data, dek: Data) -> StoreEnvelopeV4? {
+    let key = SymmetricKey(data: dek)
+    let nonce = AES.GCM.Nonce() // acak 12 byte, baru tiap save
+    guard let sealed = try? AES.GCM.seal(plain, using: key, nonce: nonce) else {
+      return nil
+    }
+    return StoreEnvelopeV4(
+      format: formatV4,
+      version: 4,
+      keyWrap: "keychain",
+      wrappedKey: nil,
+      iv: Data(nonce).base64EncodedString(),
+      tag: sealed.tag.base64EncodedString(),
+      ciphertext: sealed.ciphertext.base64EncodedString()
+    )
+  }
+
+  private static func decryptEnvelope(_ env: StoreEnvelopeV4, dek: Data) -> Data? {
+    guard let iv = Data(base64Encoded: env.iv), iv.count == 12,
+          let tag = Data(base64Encoded: env.tag), tag.count == 16,
+          let ct = Data(base64Encoded: env.ciphertext) else {
+      return nil
+    }
+    let key = SymmetricKey(data: dek)
+    guard let box = try? AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: iv), ciphertext: ct, tag: tag),
+          let plain = try? AES.GCM.open(box, using: key) else {
+      return nil
+    }
+    return plain
+  }
+
+  // MARK: - DEK di Keychain (generic password)
+
+  private static func keychainBaseQuery() -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: keychainAccount,
+    ]
+  }
+
+  /// Baca DEK dari Keychain. nil bila item tidak ada ATAU akses ditolak;
+  /// bedakan lewat keychainItemExists() bila perlu.
+  static func keychainLoadDek() -> Data? {
+    var query = keychainBaseQuery()
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess, let data = item as? Data, data.count == 32 else {
+      return nil
+    }
+    return data
+  }
+
+  /// Apakah item DEK ada di Keychain (tanpa membaca isinya)?
+  /// errSecInteractionNotAllowed dsb. dihitung "ada" agar save tidak
+  /// menimpa DEK lama dengan yang baru secara diam-diam.
+  static func keychainItemExists() -> Bool {
+    var query = keychainBaseQuery()
+    query[kSecReturnData as String] = false
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    let status = SecItemCopyMatching(query as CFDictionary, nil)
+    return status != errSecItemNotFound
+  }
+
+  /// Buat DEK acak 32 byte dan simpan ke Keychain dengan akses
+  /// AfterFirstUnlockThisDeviceOnly (tidak ikut backup/iCloud, hanya
+  /// perangkat ini). Mengembalikan DEK, atau nil bila Keychain menolak.
+  static func keychainCreateDek() -> Data? {
+    var dek = Data(count: 32)
+    let randomStatus = dek.withUnsafeMutableBytes { ptr in
+      SecRandomCopyBytes(kSecRandomDefault, 32, ptr.baseAddress!)
+    }
+    guard randomStatus == errSecSuccess else { return nil }
+    var attrs = keychainBaseQuery()
+    attrs[kSecValueData as String] = dek
+    attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(attrs as CFDictionary, nil)
+    guard status == errSecSuccess else { return nil }
+    return dek
+  }
+
+  /// Ganti DEK Keychain dengan yang baru untuk pemulihan/reset eksplisit:
+  /// hapus item lama (bila ada) lalu buat baru. Hanya dipanggil setelah
+  /// pengguna memilih pemulihan; envelope lama memang sudah tak terbaca.
+  static func replaceDekForRecovery() -> Data? {
+    _ = SecItemDelete(keychainBaseQuery() as CFDictionary)
+    return keychainCreateDek()
   }
 }
