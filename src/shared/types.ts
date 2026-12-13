@@ -72,6 +72,24 @@ export interface QuickPromptRecord {
   content: string;
 }
 
+/**
+ * Mode Proyek / Workspace: preset sekali klik berisi akun tujuan,
+ * grup aktif tujuan, halaman tujuan, dan catatan. Aktivasi hanya
+ * berpindah tampilan — tidak menjalankan CLI/prompt apa pun dan
+ * tidak mengubah state skill/agent.
+ */
+export interface WorkspaceRecord {
+  id: string;
+  name: string;
+  accountId: string | null;
+  groupId: string | null;
+  section: AppSection;
+  note: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  lastUsedAtMs: number | null;
+}
+
 export interface AccountPageError {
   accountId: string;
   message: string;
@@ -353,6 +371,7 @@ export interface SyncImportSummary {
   updatedAccounts: number;
   importedCookieAccounts: number;
   mergedGroups: number;
+  mergedWorkspaces?: number;
   mergedExternalAgents: number;
   mergedSkills: number;
   mergedPlugins: number;
@@ -380,6 +399,9 @@ export interface MuseStoreFile {
   externalAgents: ExternalAgentRecord[];
   skills: SkillRecord[];
   plugins: PluginRecord[];
+  quickPrompts?: QuickPromptRecord[];
+  workspaces?: WorkspaceRecord[];
+  activeWorkspaceId?: string | null;
   siteAdapterOverrides: SiteAdapterConfig[];
   settings: AppSettings;
 }
@@ -423,6 +445,8 @@ export interface ManagerSnapshot {
   skills: SkillRecord[];
   plugins: PluginRecord[];
   quickPrompts?: QuickPromptRecord[];
+  workspaces?: WorkspaceRecord[];
+  activeWorkspaceId?: string | null;
   siteAdapters: SiteAdaptersSnapshot;
   settings: AppSettings;
   globalShortcutActive: boolean;

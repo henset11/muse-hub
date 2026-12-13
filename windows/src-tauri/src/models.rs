@@ -269,6 +269,44 @@ pub struct QuickPromptRecord {
   pub content: String,
 }
 
+/// Mode Proyek / Workspace: preset sekali klik (akun + grup + halaman
+/// tujuan + catatan). Aktivasi hanya berpindah tampilan; tidak
+/// menjalankan CLI/prompt dan tidak mengubah skill/agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRecord {
+  pub id: String,
+  #[serde(default)]
+  pub name: String,
+  #[serde(default)]
+  pub account_id: Option<String>,
+  #[serde(default)]
+  pub group_id: Option<String>,
+  /// accounts | groups | skills_plugins | sync | settings
+  #[serde(default = "default_workspace_section")]
+  pub section: String,
+  #[serde(default)]
+  pub note: String,
+  #[serde(default)]
+  pub created_at_ms: i64,
+  #[serde(default)]
+  pub updated_at_ms: i64,
+  #[serde(default)]
+  pub last_used_at_ms: Option<i64>,
+}
+
+fn default_workspace_section() -> String {
+  "accounts".into()
+}
+
+/// Halaman tujuan workspace yang valid; selain ini dinormalisasi ke "accounts".
+pub fn normalize_workspace_section(raw: Option<&str>) -> String {
+  match raw {
+    Some(s @ ("accounts" | "groups" | "skills_plugins" | "sync" | "settings")) => s.to_string(),
+    _ => "accounts".into(),
+  }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteAdapterConfig {
@@ -598,6 +636,11 @@ pub struct MuseStoreFile {
   pub plugins: Vec<PluginRecord>,
   #[serde(default = "default_quick_prompts")]
   pub quick_prompts: Vec<QuickPromptRecord>,
+  /// Store lama (sebelum v1.1.0) tidak punya field ini: anggap kosong.
+  #[serde(default)]
+  pub workspaces: Vec<WorkspaceRecord>,
+  #[serde(default)]
+  pub last_active_workspace_id: Option<String>,
   #[serde(default)]
   pub site_adapter_overrides: Vec<SiteAdapterConfig>,
   #[serde(default)]
@@ -642,6 +685,10 @@ pub struct ManagerSnapshot {
   pub skills: Vec<SkillRecord>,
   pub plugins: Vec<PluginRecord>,
   pub quick_prompts: Vec<QuickPromptRecord>,
+  #[serde(default)]
+  pub workspaces: Vec<WorkspaceRecord>,
+  #[serde(default)]
+  pub active_workspace_id: Option<String>,
   pub site_adapters: SiteAdaptersSnapshot,
   pub settings: AppSettings,
   pub global_shortcut_active: bool,
@@ -681,6 +728,11 @@ pub struct BackupPayload {
   pub external_agents: Vec<ExternalAgentRecord>,
   pub skills: Vec<SkillRecord>,
   pub plugins: Vec<PluginRecord>,
+  /// Mode Proyek / Workspace (v1.1.0+). Backup lama tidak punya field
+  /// ini dan harus tetap terbaca (serde default). Format backup tidak
+  /// berubah (field aditif, bukan breaking).
+  #[serde(default)]
+  pub workspaces: Vec<WorkspaceRecord>,
   pub site_adapter_overrides: Vec<SiteAdapterConfig>,
 }
 
@@ -717,6 +769,8 @@ pub struct SyncImportSummary {
   pub updated_accounts: usize,
   pub imported_cookie_accounts: usize,
   pub merged_groups: usize,
+  #[serde(default)]
+  pub merged_workspaces: usize,
   pub merged_external_agents: usize,
   pub merged_skills: usize,
   pub merged_plugins: usize,
@@ -1052,6 +1106,8 @@ pub fn create_default_store() -> MuseStoreFile {
     skills: default_skills(ts),
     plugins: default_builtin_plugins(ts),
     quick_prompts: default_quick_prompts(),
+    workspaces: vec![],
+    last_active_workspace_id: None,
     site_adapter_overrides: vec![],
     settings: AppSettings::default(),
   }

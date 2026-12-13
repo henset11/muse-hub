@@ -542,7 +542,43 @@ struct BackupPayload: Codable {
   var externalAgents: [ExternalAgentRecord]
   var skills: [SkillRecord]
   var plugins: [PluginRecord]
+  /// Mode Proyek / Workspace (v1.1.0+). Backup lama tidak punya field
+  /// ini dan harus tetap terbaca: decodeIfPresent ?? []. Format tetap
+  /// muse-switcher-backup-v1 (field aditif, bukan breaking).
+  var workspaces: [WorkspaceRecord]
   var siteAdapterOverrides: [SiteAdapterConfig]
+
+  enum CodingKeys: String, CodingKey {
+    case version, exportedAtMs, accounts, accountCookies, groupChats
+    case externalAgents, skills, plugins, workspaces, siteAdapterOverrides
+  }
+
+  init(
+    version: Int, exportedAtMs: Int64, accounts: [MuseAccountRecord],
+    accountCookies: [String: [CookieSpec]], groupChats: [GroupChatRecord],
+    externalAgents: [ExternalAgentRecord], skills: [SkillRecord],
+    plugins: [PluginRecord], workspaces: [WorkspaceRecord] = [],
+    siteAdapterOverrides: [SiteAdapterConfig]
+  ) {
+    self.version = version; self.exportedAtMs = exportedAtMs; self.accounts = accounts
+    self.accountCookies = accountCookies; self.groupChats = groupChats
+    self.externalAgents = externalAgents; self.skills = skills; self.plugins = plugins
+    self.workspaces = workspaces; self.siteAdapterOverrides = siteAdapterOverrides
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    version = try c.decode(Int.self, forKey: .version)
+    exportedAtMs = try c.decode(Int64.self, forKey: .exportedAtMs)
+    accounts = try c.decode([MuseAccountRecord].self, forKey: .accounts)
+    accountCookies = try c.decode([String: [CookieSpec]].self, forKey: .accountCookies)
+    groupChats = try c.decode([GroupChatRecord].self, forKey: .groupChats)
+    externalAgents = try c.decode([ExternalAgentRecord].self, forKey: .externalAgents)
+    skills = try c.decode([SkillRecord].self, forKey: .skills)
+    plugins = try c.decode([PluginRecord].self, forKey: .plugins)
+    workspaces = try c.decodeIfPresent([WorkspaceRecord].self, forKey: .workspaces) ?? []
+    siteAdapterOverrides = try c.decode([SiteAdapterConfig].self, forKey: .siteAdapterOverrides)
+  }
 }
 
 struct EncryptedBackupEnvelope: Codable {

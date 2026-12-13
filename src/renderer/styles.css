@@ -956,6 +956,91 @@ html, body, #app {
   align-items: center;
 }
 
+/* ==================== Mode Proyek / Workspace ==================== */
+.ws-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 11px 9px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--primary-soft-border);
+  background: var(--primary-soft);
+}
+.ws-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-title {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-empty {
+  line-height: 1.45;
+}
+.ws-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.ws-item:hover {
+  background: var(--card-hover);
+  border-color: var(--border-strong);
+}
+.ws-item.active {
+  background: var(--card-active);
+  border-color: var(--card-active-border);
+}
+.ws-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.ws-item-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-item-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-item-sub,
+.ws-item-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-item-ops {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
 /* ==================== Tactile Stacked Account Cards ==================== */
 .acc-card {
   padding: 11px 12px;

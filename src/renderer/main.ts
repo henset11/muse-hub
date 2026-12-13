@@ -1,6 +1,14 @@
 import qrcode from "qrcode-generator";
 import { formatRemainingExpiry } from "../shared/quota";
 import { BUILTIN_SKILL_PRESETS, SAMPLE_CUSTOM_PLUGIN_MANIFEST } from "../shared/skills-plugins";
+import {
+  planWorkspaceActivation,
+  sortWorkspaces,
+  suggestWorkspaceName,
+  validateWorkspaceDraft,
+  WORKSPACE_NAME_MAX,
+  WORKSPACE_NOTE_MAX,
+} from "../shared/workspace";
 import type {
   AppSection,
   CliConfirmationDecision,
@@ -17,6 +25,7 @@ import type {
   ScheduledTaskItem,
   SharedCapabilityItem,
   SkillScope,
+  WorkspaceRecord,
 } from "../shared/types";
 import type { MuseDesktopApi } from "./bridge";
 import { createNativeMuseApi } from "./bridge";
@@ -200,6 +209,15 @@ type ModalState =
       editingId: string | null;
       label: string;
       content: string;
+    }
+  | {
+      kind: "workspace";
+      editingId: string | null;
+      name: string;
+      accountId: string | null;
+      groupId: string | null;
+      section: AppSection;
+      note: string;
     }
   | {
       kind: "group";
@@ -992,6 +1010,75 @@ function revealInFolderLabel(): string {
   return isWinPlatform() ? "Tampilkan di File Explorer" : "Tampilkan di Finder";
 }
 
+function workspaceSectionLabel(section: AppSection): string {
+  switch (section) {
+    case "groups":
+      return t("navGroups", languagePref);
+    case "skills_plugins":
+      return t("navSkills", languagePref);
+    case "sync":
+      return t("wsSectionSync", languagePref);
+    case "settings":
+      return t("wsSectionSettings", languagePref);
+    default:
+      return t("navAccounts", languagePref);
+  }
+}
+
+/**
+ * Panel Mode Proyek / Workspace di atas daftar akun/grup (sidebar).
+ * Aktivasi hanya berpindah akun/grup/halaman — tidak menjalankan
+ * CLI/prompt dan tidak mengubah skill/agent.
+ */
+function renderWorkspacePanel(): string {
+  if (!snapshot) return "";
+  const workspaces = sortWorkspaces(snapshot.workspaces || []);
+  const rows =
+    workspaces.length === 0
+      ? `<div class="hint-text ws-empty">${esc(t("wsEmpty", languagePref))}</div>`
+      : workspaces
+          .map((ws) => {
+            const acc = ws.accountId
+              ? snapshot!.accounts.find((a) => a.id === ws.accountId)
+              : null;
+            const grp = ws.groupId
+              ? snapshot!.groupChats.find((g) => g.id === ws.groupId)
+              : null;
+            const parts = [
+              acc ? acc.alias : ws.accountId ? t("wsMissingAccount", languagePref) : null,
+              grp ? grp.name : ws.groupId ? t("wsMissingGroup", languagePref) : null,
+              workspaceSectionLabel(ws.section),
+            ].filter(Boolean) as string[];
+            const active = snapshot!.activeWorkspaceId === ws.id;
+            return `
+              <div class="ws-item ${active ? "active" : ""}" data-activate-workspace="${esc(ws.id)}" title="${esc(t("wsActivate", languagePref))}: ${esc(ws.name)}">
+                <div class="ws-item-main">
+                  <div class="ws-item-name-row">
+                    <span class="ws-item-name">${esc(ws.name)}</span>
+                    ${active ? `<span class="badge">${esc(t("wsActive", languagePref))}</span>` : ""}
+                  </div>
+                  <div class="ws-item-sub">${esc(parts.join(" · "))}</div>
+                  ${ws.note ? `<div class="ws-item-note">${esc(ws.note)}</div>` : ""}
+                </div>
+                <div class="ws-item-ops" data-stop-prop="1">
+                  <button class="icon-op" data-edit-workspace="${esc(ws.id)}" title="${esc(t("wsEdit", languagePref))}">${ICO.edit}</button>
+                  <button class="icon-op danger" data-delete-workspace="${esc(ws.id)}" title="${esc(t("wsDelete", languagePref))}">${ICO.trash}</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+  return `
+    <div class="ws-panel">
+      <div class="ws-head">
+        <span class="ws-title" title="${esc(t("wsHint", languagePref))}">${ICO.layers} ${esc(t("wsTitle", languagePref))}</span>
+        <button class="btn xs" id="btn-ws-save-current" title="${esc(t("wsHint", languagePref))}">${ICO.plus} ${esc(t("wsSaveCurrent", languagePref))}</button>
+        <button class="icon-op" id="btn-ws-new" title="${esc(t("wsNew", languagePref))}">${ICO.plus}</button>
+      </div>
+      ${rows}
+    </div>
+  `;
+}
+
 function renderSidebar(): string {
   if (!snapshot || !sectionHasSidebar(snapshot.activeSection)) return "";
 
@@ -1077,6 +1164,7 @@ function renderSidebar(): string {
         ${tagBarHtml}
         ${pendingAuthBanner}
         ${noticeHtml}
+        ${renderWorkspacePanel()}
         <div class="sidebar-body">${cards}</div>
         ${renderSidebarDownloadPill()}
         ${renderSidebarCommunityBanner()}
@@ -1126,6 +1214,7 @@ function renderSidebar(): string {
           <button class="btn xs" id="btn-manage-ext">${ICO.terminal} API/CLI (${snapshot.externalAgents.length})</button>
         </div>
         ${noticeHtml}
+        ${renderWorkspacePanel()}
         <div class="sidebar-body">${groupCards}</div>
         ${renderSidebarDownloadPill()}
         <div class="sidebar-foot">
@@ -2482,6 +2571,67 @@ function renderModal(): string {
     `;
   }
 
+  if (modal.kind === "workspace") {
+    const m = modal;
+    const accountOpts = [
+      `<option value="" ${m.accountId ? "" : "selected"}>${esc(t("wsNone", languagePref))}</option>`,
+      ...snapshot.accounts.map(
+        (a) =>
+          `<option value="${esc(a.id)}" ${m.accountId === a.id ? "selected" : ""}>${esc(a.alias)}</option>`
+      ),
+    ].join("");
+    const groupOpts = [
+      `<option value="" ${m.groupId ? "" : "selected"}>${esc(t("wsNone", languagePref))}</option>`,
+      ...snapshot.groupChats.map(
+        (g) =>
+          `<option value="${esc(g.id)}" ${m.groupId === g.id ? "selected" : ""}>${esc(g.name)}</option>`
+      ),
+    ].join("");
+    const sectionOpts = (["accounts", "groups", "skills_plugins", "sync", "settings"] as AppSection[])
+      .map(
+        (sec) =>
+          `<option value="${sec}" ${m.section === sec ? "selected" : ""}>${esc(workspaceSectionLabel(sec))}</option>`
+      )
+      .join("");
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-box">
+          <div class="modal-head">
+            <span>${esc(m.editingId ? t("wsEdit", languagePref) : t("wsNew", languagePref))} — ${esc(t("wsTitle", languagePref))}</span>
+            <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
+          </div>
+          <div class="modal-body">
+            <div class="hint-text">${esc(t("wsHint", languagePref))}</div>
+            <div class="field">
+              <label>${esc(t("wsName", languagePref))}</label>
+              <input id="m-ws-name" class="input" maxlength="${WORKSPACE_NAME_MAX}" placeholder="Mis.: KelasPaham / Kota Belajar / Logo" value="${esc(m.name)}" />
+            </div>
+            <div class="field">
+              <label>${esc(t("wsAccount", languagePref))}</label>
+              <select id="m-ws-account" class="select">${accountOpts}</select>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsGroup", languagePref))}</label>
+              <select id="m-ws-group" class="select">${groupOpts}</select>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsSection", languagePref))}</label>
+              <select id="m-ws-section" class="select">${sectionOpts}</select>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsNote", languagePref))}</label>
+              <textarea id="m-ws-note" class="textarea" rows="2" maxlength="${WORKSPACE_NOTE_MAX}" placeholder="Mis.: fokus rapor &amp; rombel">${esc(m.note)}</textarea>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" id="btn-cancel-modal">${esc(t("wsCancel", languagePref))}</button>
+            <button class="btn primary" id="btn-submit-workspace">${esc(t("wsSave", languagePref))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   if (modal.kind === "group") {
     const allCandidates: Array<{ key: MemberKey; label: string; tag: string }> = [
      ...snapshot.accounts.map((a) => ({
@@ -3579,6 +3729,83 @@ function bindEvents(): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-activate-workspace]").forEach((el) => {
+    el.onclick = () => {
+      const ws: WorkspaceRecord | undefined = (snapshot?.workspaces || []).find(
+        (w) => w.id === el.dataset.activateWorkspace
+      );
+      if (!ws || !snapshot) return;
+      // Pratinjau rencana aktivasi untuk pemberitahuan referensi hilang;
+      // native menerapkan aturan yang sama dan jadi sumber kebenaran.
+      const plan = planWorkspaceActivation(
+        ws,
+        snapshot.accounts.map((a) => a.id),
+        snapshot.groupChats.map((g) => g.id)
+      );
+      void runAction(async () => {
+        await api.activateWorkspace(ws.id);
+        if (plan.missingAccount) showToast(t("wsMissingAccount", languagePref), true);
+        else if (plan.missingGroup) showToast(t("wsMissingGroup", languagePref), true);
+      });
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-edit-workspace]").forEach((el) => {
+    el.onclick = () => {
+      const ws = (snapshot?.workspaces || []).find((w) => w.id === el.dataset.editWorkspace);
+      if (!ws) return;
+      void openModal({
+        kind: "workspace",
+        editingId: ws.id,
+        name: ws.name,
+        accountId: ws.accountId,
+        groupId: ws.groupId,
+        section: ws.section,
+        note: ws.note || "",
+      });
+    };
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-delete-workspace]").forEach((el) => {
+    el.onclick = () => {
+      const ws = (snapshot?.workspaces || []).find((w) => w.id === el.dataset.deleteWorkspace);
+      if (!ws) return;
+      if (!confirm(`${t("wsDeleteConfirm", languagePref)} «${ws.name}»?`)) return;
+      void runAction(() => api.deleteWorkspace(ws.id));
+    };
+  });
+
+  document.getElementById("btn-ws-save-current")?.addEventListener("click", () => {
+    if (!snapshot) return;
+    const grp = getActiveGroup();
+    const acc = getActiveAccount();
+    void openModal({
+      kind: "workspace",
+      editingId: null,
+      name: suggestWorkspaceName({
+        groupName: grp?.name,
+        accountAlias: acc?.alias,
+        existingNames: (snapshot.workspaces || []).map((w) => w.name),
+      }),
+      accountId: snapshot.activeAccountId,
+      groupId: snapshot.activeGroupId,
+      section: snapshot.activeSection,
+      note: "",
+    });
+  });
+
+  document.getElementById("btn-ws-new")?.addEventListener("click", () => {
+    void openModal({
+      kind: "workspace",
+      editingId: null,
+      name: "",
+      accountId: null,
+      groupId: null,
+      section: "accounts",
+      note: "",
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-select-group]").forEach((el) => {
     el.onclick = () => {
       selectedGroupTargets = [];
@@ -4384,6 +4611,33 @@ function bindEvents(): void {
         m.label = "";
         m.content = "";
         render();
+      });
+    });
+  }
+
+  if (modal?.kind === "workspace") {
+    const m = modal;
+    document.getElementById("btn-submit-workspace")?.addEventListener("click", () => {
+      const checked = validateWorkspaceDraft({
+        id: m.editingId || undefined,
+        name: (document.getElementById("m-ws-name") as HTMLInputElement)?.value || "",
+        accountId: (document.getElementById("m-ws-account") as HTMLSelectElement)?.value || null,
+        groupId: (document.getElementById("m-ws-group") as HTMLSelectElement)?.value || null,
+        section: (document.getElementById("m-ws-section") as HTMLSelectElement)?.value || "accounts",
+        note: (document.getElementById("m-ws-note") as HTMLTextAreaElement)?.value || "",
+      });
+      if (!checked.ok) {
+        showToast(
+          checked.error === "name_empty"
+            ? t("wsNameEmpty", languagePref)
+            : `${t("wsName", languagePref)} maks ${WORKSPACE_NAME_MAX} / ${t("wsNote", languagePref)} maks ${WORKSPACE_NOTE_MAX}`,
+          true
+        );
+        return;
+      }
+      void runAction(async () => {
+        await api.upsertWorkspace(checked.draft);
+        await openModal(null);
       });
     });
   }

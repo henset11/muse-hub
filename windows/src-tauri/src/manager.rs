@@ -16,7 +16,8 @@ use crate::models::{
   merge_site_adapters, now_ms, resolve_adapter_for_host, save_store_atomic, AccountBotState,
   AccountPageError, BackupPayload, CookieSpec, DownloadItemRecord, ExternalAgentRecord,
   GroupChatMessage, GroupChatRecord, GroupMemberRole, GroupSharedSkill, ManagerSnapshot, MemberKey,
-  MuseAccountRecord, MuseStoreFile, PendingCliConfirmation, PluginSlashCommand, QuickPromptRecord,
+  normalize_workspace_section, MuseAccountRecord, MuseStoreFile, PendingCliConfirmation,
+  PluginSlashCommand, QuickPromptRecord, WorkspaceRecord,
   QuotaDetail, RelayState, StoreKeyMaterial,
   SiteAdapterConfig, SiteAdaptersSnapshot, SkillRecord, SyncImportSummary, UpdateState,
   WebDavConfig,
@@ -164,6 +165,7 @@ struct InnerState {
   active_section: String,
   active_account_id: Option<String>,
   active_group_id: Option<String>,
+  active_workspace_id: Option<String>,
   modal_open: bool,
   sidebar_collapsed: bool,
   mini_mode: bool,
@@ -219,6 +221,10 @@ impl AppManager {
       .filter(|id| store.accounts.iter().any(|a| &a.id == id))
       .or_else(|| store.accounts.first().map(|a| a.id.clone()));
     let active_group_id = store.group_chats.first().map(|g| g.id.clone());
+    let active_workspace_id = store
+      .last_active_workspace_id
+      .clone()
+      .filter(|id| store.workspaces.iter().any(|w| &w.id == id));
 
     Self {
       inner: Mutex::new(InnerState {
@@ -229,6 +235,7 @@ impl AppManager {
         active_section: "accounts".into(),
         active_account_id,
         active_group_id,
+        active_workspace_id,
         modal_open: false,
         sidebar_collapsed: false,
         mini_mode: false,
@@ -305,6 +312,8 @@ impl AppManager {
       skills: st.store.skills.clone(),
       plugins: st.store.plugins.clone(),
       quick_prompts: st.store.quick_prompts.clone(),
+      workspaces: st.store.workspaces.clone(),
+      active_workspace_id: st.active_workspace_id.clone(),
       site_adapters: SiteAdaptersSnapshot {
         adapters,
         has_overrides: !st.store.site_adapter_overrides.is_empty(),
@@ -1765,6 +1774,151 @@ impl AppManager {
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
       }
 
+      "upsertWorkspace" => {
+        let name_raw = arg0.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if name_raw.is_empty() {
+          return Err("Nama workspace tidak boleh kosong".into());
+        }
+        let name: String = name_raw.chars().take(60).collect();
+        let note: String = arg0
+          .get("note")
+          .and_then(|v| v.as_str())
+          .unwrap_or("")
+          .trim()
+          .chars()
+          .take(500)
+          .collect();
+        let section = normalize_workspace_section(arg0.get("section").and_then(|v| v.as_str()));
+        let raw_account_id = arg0
+          .get("accountId")
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|s| !s.is_empty())
+          .map(String::from);
+        let raw_group_id = arg0
+          .get("groupId")
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|s| !s.is_empty())
+          .map(String::from);
+        let edit_id = arg0
+          .get("id")
+          .and_then(|v| v.as_str())
+          .filter(|s| !s.is_empty())
+          .map(String::from);
+        {
+          let mut st = self.inner.lock().await;
+          // Referensi akun/grup yang tidak ada dinormalisasi jadi null.
+          let account_id = raw_account_id
+            .filter(|id| st.store.accounts.iter().any(|a| &a.id == id));
+          let group_id = raw_group_id
+            .filter(|id| st.store.group_chats.iter().any(|g| &g.id == id));
+          let existing = edit_id
+            .as_ref()
+            .and_then(|eid| st.store.workspaces.iter().position(|w| &w.id == eid));
+          if let Some(idx) = existing {
+            let w = &mut st.store.workspaces[idx];
+            w.name = name.clone();
+            w.account_id = account_id;
+            w.group_id = group_id;
+            w.section = section;
+            w.note = note;
+            w.updated_at_ms = now_ms();
+          } else {
+            let ts = now_ms();
+            st.store.workspaces.push(WorkspaceRecord {
+              id: format!("ws-{}", &uuid::Uuid::new_v4().to_string()[..8]),
+              name: name.clone(),
+              account_id,
+              group_id,
+              section,
+              note,
+              created_at_ms: ts,
+              updated_at_ms: ts,
+              last_used_at_ms: None,
+            });
+          }
+          st.notice = Some(format!("Workspace «{name}» disimpan"));
+        }
+        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
+      "deleteWorkspace" => {
+        let id = arg0.as_str().ok_or("ID workspace tidak disertakan")?.to_string();
+        {
+          let mut st = self.inner.lock().await;
+          st.store.workspaces.retain(|w| w.id != id);
+          if st.active_workspace_id.as_deref() == Some(id.as_str()) {
+            st.active_workspace_id = None;
+          }
+          if st.store.last_active_workspace_id.as_deref() == Some(id.as_str()) {
+            st.store.last_active_workspace_id = None;
+          }
+          st.notice = Some("Workspace dihapus".into());
+        }
+        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
+      // Aktivasi Mode Proyek / Workspace: pindah akun (bila masih ada),
+      // jadikan grup tujuan aktif (bila masih ada), lalu navigasi ke
+      // halaman tujuan. Referensi terhapus dilewati dengan
+      // pemberitahuan; workspace tidak dihapus. Tidak menjalankan
+      // CLI/prompt apa pun dan tidak mengubah skill/agent.
+      "activateWorkspace" => {
+        let id = arg0.as_str().ok_or("ID workspace tidak disertakan")?.to_string();
+        let account_to_open = {
+          let mut st = self.inner.lock().await;
+          let idx = st
+            .store
+            .workspaces
+            .iter()
+            .position(|w| w.id == id)
+            .ok_or("Workspace tidak ditemukan")?;
+          let ws = st.store.workspaces[idx].clone();
+          let mut missing: Vec<&str> = Vec::new();
+          let mut account_to_open: Option<String> = None;
+          if let Some(acc_id) = &ws.account_id {
+            if st.store.accounts.iter().any(|a| &a.id == acc_id) {
+              st.active_account_id = Some(acc_id.clone());
+              st.store.last_active_account_id = Some(acc_id.clone());
+              account_to_open = Some(acc_id.clone());
+            } else {
+              missing.push("akun");
+              st.store.workspaces[idx].account_id = None;
+            }
+          }
+          if let Some(gid) = &ws.group_id {
+            if st.store.group_chats.iter().any(|g| &g.id == gid) {
+              st.active_group_id = Some(gid.clone());
+            } else {
+              missing.push("grup");
+              st.store.workspaces[idx].group_id = None;
+            }
+          }
+          st.active_section = normalize_workspace_section(Some(&ws.section));
+          st.active_workspace_id = Some(ws.id.clone());
+          st.store.last_active_workspace_id = Some(ws.id.clone());
+          st.store.workspaces[idx].last_used_at_ms = Some(now_ms());
+          st.notice = Some(if missing.is_empty() {
+            format!("Workspace «{}» dibuka", ws.name)
+          } else {
+            format!(
+              "Workspace «{}» dibuka; {} tujuannya sudah dihapus, langkah itu dilewati",
+              ws.name,
+              missing.join(" dan ")
+            )
+          });
+          Self::apply_layout_locked(app, &mut st);
+          account_to_open
+        };
+        if let Some(aid) = account_to_open {
+          let _ = self.ensure_account_view(app, &aid, true).await;
+          let mut st = self.inner.lock().await;
+          Self::apply_layout_locked(app, &mut st);
+        }
+        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
       "openMetaAccountCenter" => {
         let id = arg0.as_str().ok_or("ID akun tidak disertakan")?.to_string();
         {
@@ -2860,6 +3014,7 @@ impl AppManager {
       external_agents: st.store.external_agents.clone(),
       skills: st.store.skills.clone(),
       plugins: st.store.plugins.clone(),
+      workspaces: st.store.workspaces.clone(),
       site_adapter_overrides: st.store.site_adapter_overrides.clone(),
     }
   }
@@ -2870,6 +3025,7 @@ impl AppManager {
       updated_accounts: 0,
       imported_cookie_accounts: 0,
       merged_groups: 0,
+      merged_workspaces: 0,
       merged_external_agents: 0,
       merged_skills: 0,
       merged_plugins: 0,
@@ -2898,6 +3054,30 @@ impl AppManager {
           st.store.group_chats.push(g);
           s.merged_groups += 1;
         }
+      }
+      for mut w in payload.workspaces {
+        if w.id.is_empty()
+          || w.name.trim().is_empty()
+          || st.store.workspaces.iter().any(|x| x.id == w.id)
+        {
+          continue;
+        }
+        // Normalisasi seperti saat simpan: batas panjang + referensi hilang jadi null.
+        w.name = w.name.trim().chars().take(60).collect();
+        w.note = w.note.chars().take(500).collect();
+        w.section = normalize_workspace_section(Some(&w.section));
+        if let Some(acc_id) = &w.account_id {
+          if !st.store.accounts.iter().any(|a| &a.id == acc_id) {
+            w.account_id = None;
+          }
+        }
+        if let Some(gid) = &w.group_id {
+          if !st.store.group_chats.iter().any(|g| &g.id == gid) {
+            w.group_id = None;
+          }
+        }
+        st.store.workspaces.push(w);
+        s.merged_workspaces += 1;
       }
       for sk in payload.skills {
         if !st.store.skills.iter().any(|x| x.slug == sk.slug) {

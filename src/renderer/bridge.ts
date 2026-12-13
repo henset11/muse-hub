@@ -69,6 +69,16 @@ export interface MuseDesktopApi {
   continueConversationOnBestAccount: () => Promise<ManagerSnapshot>;
   upsertQuickPrompt: (payload: { id?: string; label: string; content: string }) => Promise<ManagerSnapshot>;
   deleteQuickPrompt: (id: string) => Promise<ManagerSnapshot>;
+  upsertWorkspace: (payload: {
+    id?: string;
+    name: string;
+    accountId: string | null;
+    groupId: string | null;
+    section: AppSection;
+    note: string;
+  }) => Promise<ManagerSnapshot>;
+  deleteWorkspace: (id: string) => Promise<ManagerSnapshot>;
+  activateWorkspace: (id: string) => Promise<ManagerSnapshot>;
   openMetaAccountCenter: (accountId: string) => Promise<ManagerSnapshot>;
   openMuseSpaces: (accountId: string) => Promise<ManagerSnapshot>;
   openExternalUrl: (url: string) => Promise<void>;
@@ -260,6 +270,9 @@ export function createNativeMuseApi(): MuseDesktopApi {
     continueConversationOnBestAccount: () => invoke("continueConversationOnBestAccount"),
     upsertQuickPrompt: (payload) => invoke("upsertQuickPrompt", payload),
     deleteQuickPrompt: (id) => invoke("deleteQuickPrompt", id),
+    upsertWorkspace: (payload) => invoke("upsertWorkspace", payload),
+    deleteWorkspace: (id) => invoke("deleteWorkspace", id),
+    activateWorkspace: (id) => invoke("activateWorkspace", id),
     openMetaAccountCenter: (accountId) => invoke("openMetaAccountCenter", accountId),
     openMuseSpaces: (accountId) => invoke("openMuseSpaces", accountId),
     openExternalUrl: (url) => invoke("openExternalUrl", url),

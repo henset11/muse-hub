@@ -509,6 +509,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
   private var activeSection: String = "accounts"
   private var activeAccountId: String?
   private var activeGroupId: String?
+  private var activeWorkspaceId: String?
   private var modalOpen: Bool = false
   private var sidebarCollapsed: Bool = false
   private var miniMode: Bool = false
@@ -579,6 +580,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       self.activeAccountId = store.accounts.first?.id
     }
     self.activeGroupId = store.groupChats.first?.id
+    if let lastWs = store.lastActiveWorkspaceId, store.workspaces.contains(where: { $0.id == lastWs }) {
+      self.activeWorkspaceId = lastWs
+    }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1350,6 +1354,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       skills: store.skills,
       plugins: store.plugins,
       quickPrompts: store.quickPrompts,
+      workspaces: store.workspaces,
+      activeWorkspaceId: activeWorkspaceId,
       siteAdapters: SiteAdaptersSnapshot(adapters: adapters, hasOverrides: !store.siteAdapterOverrides.isEmpty, overrideJson: ovJson),
       settings: store.settings,
       globalShortcutActive: true,
@@ -2102,6 +2108,45 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     return snap
   }
 
+  /// Aktivasi Mode Proyek / Workspace: pindah akun (bila masih ada),
+  /// jadikan grup tujuan aktif (bila masih ada), lalu navigasi ke
+  /// halaman tujuan. Referensi yang sudah terhapus dilewati dengan
+  /// pemberitahuan; workspace tidak dihapus. Tidak menjalankan
+  /// CLI/prompt apa pun dan tidak mengubah skill/agent.
+  func activateWorkspace(_ workspaceId: String) async throws -> ManagerSnapshot {
+    guard let idx = store.workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+      throw AppError("Workspace tidak ditemukan")
+    }
+    let ws = store.workspaces[idx]
+    var missing: [String] = []
+    if let accId = ws.accountId {
+      if store.accounts.contains(where: { $0.id == accId }) {
+        _ = try await selectAccount(accId)
+      } else {
+        missing.append("akun")
+      }
+    }
+    if let gid = ws.groupId {
+      if store.groupChats.contains(where: { $0.id == gid }) {
+        activeGroupId = gid
+      } else {
+        missing.append("grup")
+      }
+    }
+    activeSection = normalizeWorkspaceSection(ws.section)
+    activeWorkspaceId = ws.id
+    store.lastActiveWorkspaceId = ws.id
+    store.workspaces[idx].lastUsedAtMs = nowMs()
+    // Normalisasi referensi hilang agar tidak terus-menerus diperingatkan.
+    if missing.contains("akun") { store.workspaces[idx].accountId = nil }
+    if missing.contains("grup") { store.workspaces[idx].groupId = nil }
+    notice = missing.isEmpty
+      ? "Workspace «\(ws.name)» dibuka"
+      : "Workspace «\(ws.name)» dibuka; \(missing.joined(separator: " dan ")) tujuannya sudah dihapus, langkah itu dilewati"
+    layoutWebViews()
+    return persistAndEmit()
+  }
+
   // MARK: - Bridge Router (WKScriptMessageHandlerWithReply)
 
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
@@ -2549,6 +2594,50 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       store.quickPrompts.removeAll { $0.id == id }
       notice = "已删除常用指令"
       return try toJsonObj(persistAndEmit())
+
+    case "upsertWorkspace":
+      let p = (args.first as? [String: Any]) ?? [:]
+      let name = ((p["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !name.isEmpty else { throw AppError("Nama workspace tidak boleh kosong") }
+      let cappedName = String(name.prefix(60))
+      let note = String(((p["note"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+      let section = normalizeWorkspaceSection(p["section"] as? String)
+      // Referensi akun/grup yang tidak ada dinormalisasi jadi null.
+      let rawAccountId = (p["accountId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let accountId = (rawAccountId?.isEmpty == false && store.accounts.contains(where: { $0.id == rawAccountId }))
+        ? rawAccountId : nil
+      let rawGroupId = (p["groupId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let groupId = (rawGroupId?.isEmpty == false && store.groupChats.contains(where: { $0.id == rawGroupId }))
+        ? rawGroupId : nil
+      if let eid = p["id"] as? String, !eid.isEmpty, let idx = store.workspaces.firstIndex(where: { $0.id == eid }) {
+        store.workspaces[idx].name = cappedName
+        store.workspaces[idx].accountId = accountId
+        store.workspaces[idx].groupId = groupId
+        store.workspaces[idx].section = section
+        store.workspaces[idx].note = note
+        store.workspaces[idx].updatedAtMs = nowMs()
+      } else {
+        let ts = nowMs()
+        store.workspaces.append(WorkspaceRecord(
+          id: "ws-\(UUID().uuidString.prefix(8).lowercased())",
+          name: cappedName, accountId: accountId, groupId: groupId,
+          section: section, note: note, createdAtMs: ts, updatedAtMs: ts
+        ))
+      }
+      notice = "Workspace «\(cappedName)» disimpan"
+      return try toJsonObj(persistAndEmit())
+
+    case "deleteWorkspace":
+      guard let id = args.first as? String else { throw AppError("ID workspace tidak ada") }
+      store.workspaces.removeAll { $0.id == id }
+      if activeWorkspaceId == id { activeWorkspaceId = nil }
+      if store.lastActiveWorkspaceId == id { store.lastActiveWorkspaceId = nil }
+      notice = "Workspace dihapus"
+      return try toJsonObj(persistAndEmit())
+
+    case "activateWorkspace":
+      guard let id = args.first as? String else { throw AppError("ID workspace tidak ada") }
+      return try toJsonObj(try await activateWorkspace(id))
 
     case "openMetaAccountCenter":
       guard let id = args.first as? String else { throw AppError("缺少账号 ID") }
@@ -3750,7 +3839,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     return BackupPayload(
       version: 1, exportedAtMs: nowMs(), accounts: store.accounts, accountCookies: ckMap,
       groupChats: store.groupChats, externalAgents: store.externalAgents,
-      skills: store.skills, plugins: store.plugins, siteAdapterOverrides: store.siteAdapterOverrides
+      skills: store.skills, plugins: store.plugins, workspaces: store.workspaces,
+      siteAdapterOverrides: store.siteAdapterOverrides
     )
   }
 
@@ -3776,6 +3866,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
     for g in payload.groupChats where !store.groupChats.contains(where: { $0.id == g.id }) {
       store.groupChats.append(g); s.mergedGroups += 1
+    }
+    for var w in payload.workspaces
+    where !w.id.isEmpty && !w.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && !store.workspaces.contains(where: { $0.id == w.id }) {
+      // Normalisasi seperti saat simpan: batas panjang + referensi hilang jadi null.
+      w.name = String(w.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+      w.note = String(w.note.prefix(500))
+      w.section = normalizeWorkspaceSection(w.section)
+      if let accId = w.accountId, !store.accounts.contains(where: { $0.id == accId }) { w.accountId = nil }
+      if let gid = w.groupId, !store.groupChats.contains(where: { $0.id == gid }) { w.groupId = nil }
+      store.workspaces.append(w); s.mergedWorkspaces += 1
     }
     for sk in payload.skills where !store.skills.contains(where: { $0.slug == sk.slug }) {
       store.skills.append(sk); s.mergedSkills += 1

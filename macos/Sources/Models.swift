@@ -95,6 +95,60 @@ struct QuickPromptRecord: Codable, Equatable {
   var content: String
 }
 
+/// Mode Proyek / Workspace: preset sekali klik (akun + grup + halaman
+/// tujuan + catatan). Aktivasi hanya berpindah tampilan; tidak
+/// menjalankan CLI/prompt dan tidak mengubah skill/agent.
+struct WorkspaceRecord: Codable, Equatable {
+  var id: String
+  var name: String
+  var accountId: String?
+  var groupId: String?
+  /// accounts | groups | skills_plugins | sync | settings
+  var section: String
+  var note: String
+  var createdAtMs: Int64
+  var updatedAtMs: Int64
+  var lastUsedAtMs: Int64?
+
+  enum CodingKeys: String, CodingKey {
+    case id, name, accountId, groupId, section, note
+    case createdAtMs, updatedAtMs, lastUsedAtMs
+  }
+
+  init(
+    id: String, name: String, accountId: String?, groupId: String?,
+    section: String, note: String, createdAtMs: Int64, updatedAtMs: Int64,
+    lastUsedAtMs: Int64? = nil
+  ) {
+    self.id = id; self.name = name; self.accountId = accountId; self.groupId = groupId
+    self.section = section; self.note = note
+    self.createdAtMs = createdAtMs; self.updatedAtMs = updatedAtMs; self.lastUsedAtMs = lastUsedAtMs
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(String.self, forKey: .id)
+    name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+    accountId = try c.decodeIfPresent(String.self, forKey: .accountId)
+    groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+    section = try c.decodeIfPresent(String.self, forKey: .section) ?? "accounts"
+    note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+    createdAtMs = try c.decodeIfPresent(Int64.self, forKey: .createdAtMs) ?? 0
+    updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? createdAtMs
+    lastUsedAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastUsedAtMs)
+  }
+}
+
+/// Halaman tujuan workspace yang valid; selain ini dinormalisasi ke "accounts".
+func normalizeWorkspaceSection(_ raw: String?) -> String {
+  switch raw {
+  case "accounts", "groups", "skills_plugins", "sync", "settings":
+    return raw!
+  default:
+    return "accounts"
+  }
+}
+
 struct AccountPageError: Codable, Equatable {
   var accountId: String
   var message: String
@@ -549,6 +603,7 @@ struct SyncImportSummary: Codable {
   var updatedAccounts: Int
   var importedCookieAccounts: Int
   var mergedGroups: Int
+  var mergedWorkspaces: Int = 0
   var mergedExternalAgents: Int
   var mergedSkills: Int
   var mergedPlugins: Int
@@ -577,23 +632,28 @@ struct MuseStoreFile: Codable {
   var skills: [SkillRecord]
   var plugins: [PluginRecord]
   var quickPrompts: [QuickPromptRecord]
+  var workspaces: [WorkspaceRecord]
+  var lastActiveWorkspaceId: String?
   var siteAdapterOverrides: [SiteAdapterConfig]
   var settings: AppSettings
 
   enum CodingKeys: String, CodingKey {
     case version, accounts, lastActiveAccountId, groupChats, externalAgents
-    case skills, plugins, quickPrompts, siteAdapterOverrides, settings
+    case skills, plugins, quickPrompts, workspaces, lastActiveWorkspaceId
+    case siteAdapterOverrides, settings
   }
 
   init(
     version: Int, accounts: [MuseAccountRecord], lastActiveAccountId: String?,
     groupChats: [GroupChatRecord], externalAgents: [ExternalAgentRecord],
     skills: [SkillRecord], plugins: [PluginRecord], quickPrompts: [QuickPromptRecord] = defaultQuickPrompts(),
+    workspaces: [WorkspaceRecord] = [], lastActiveWorkspaceId: String? = nil,
     siteAdapterOverrides: [SiteAdapterConfig], settings: AppSettings
   ) {
     self.version = version; self.accounts = accounts; self.lastActiveAccountId = lastActiveAccountId
     self.groupChats = groupChats; self.externalAgents = externalAgents
     self.skills = skills; self.plugins = plugins; self.quickPrompts = quickPrompts
+    self.workspaces = workspaces; self.lastActiveWorkspaceId = lastActiveWorkspaceId
     self.siteAdapterOverrides = siteAdapterOverrides; self.settings = settings
   }
 
@@ -607,6 +667,9 @@ struct MuseStoreFile: Codable {
     skills = try c.decodeIfPresent([SkillRecord].self, forKey: .skills) ?? []
     plugins = try c.decodeIfPresent([PluginRecord].self, forKey: .plugins) ?? []
     quickPrompts = try c.decodeIfPresent([QuickPromptRecord].self, forKey: .quickPrompts) ?? defaultQuickPrompts()
+    // Store lama (sebelum v1.1.0) tidak punya field ini: anggap kosong.
+    workspaces = try c.decodeIfPresent([WorkspaceRecord].self, forKey: .workspaces) ?? []
+    lastActiveWorkspaceId = try c.decodeIfPresent(String.self, forKey: .lastActiveWorkspaceId)
     siteAdapterOverrides = try c.decodeIfPresent([SiteAdapterConfig].self, forKey: .siteAdapterOverrides) ?? []
     settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? defaultSettings()
   }
@@ -642,6 +705,8 @@ struct ManagerSnapshot: Codable {
   var skills: [SkillRecord]
   var plugins: [PluginRecord]
   var quickPrompts: [QuickPromptRecord]
+  var workspaces: [WorkspaceRecord] = []
+  var activeWorkspaceId: String? = nil
   var siteAdapters: SiteAdaptersSnapshot
   var settings: AppSettings
   var globalShortcutActive: Bool

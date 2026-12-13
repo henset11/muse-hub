@@ -8,13 +8,14 @@ Aplikasi desktop ringan untuk mengelola **beberapa akun Meta Muse (muse.ai) seka
 
 Muse Hub adalah fork dari [lucaisgrowing/muse-switcher](https://github.com/lucaisgrowing/muse-switcher) (lisensi MIT) pada commit `46ce87505a76954592283455c0cce5c3f9fbde7d` (v1.7.5, 12 Desember 2026), di-rebrand dan diperkeras keamanannya. Lihat [NOTICE](NOTICE) untuk atribusi dan [SECURITY.md](SECURITY.md) untuk model ancaman serta rekomendasi pemakaian aman. README asli upstream disimpan sebagai `README.upstream.md` dan `README.upstream.zh-CN.md`.
 
-Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Rilis saat ini **v1.0.6**; lihat [catatan rilisnya](docs/release-v1.0.6.md). Pengguna build lama yang masih melaporkan versi 1.7.5 perlu memasang v1.0.6 secara manual sekali, karena updater membandingkan nomor versi dan 1.0.6 lebih kecil dari 1.7.5.
+Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Versi saat ini **v1.1.0**; lihat [catatan rilisnya](docs/release-v1.1.0.md) (rilis sebelumnya: [v1.0.6](docs/release-v1.0.6.md)). Pengguna build lama yang masih melaporkan versi 1.7.5 perlu memasang versi 1.x secara manual sekali, karena updater membandingkan nomor versi dan 1.x lebih kecil dari 1.7.5.
 
 ## Fitur
 
 - **Banyak akun terisolasi**: setiap akun Muse punya penyimpanan sesi sendiri (macOS `WKWebsiteDataStore` per akun, Windows folder WebView2 per akun), jadi cookie/login tidak tercampur. Pindah akun dengan satu klik.
 - **Login biasa sebagai jalur utama**: tambah akun membuka halaman login Muse di dalam aplikasi — masuk seperti biasa, tanpa perlu memasukkan cookie. Impor cookie (jalur lama untuk memindahkan sesi dari browser lain) tetap tersedia, tersembunyi di "Opsi lanjutan" pada dialog tambah/pengaturan akun.
 - **Pantau kuota**: sisa kuota mingguan dan kuota ekstra tiap akun, plus pindah cepat ke akun yang kuotanya paling segar, termasuk meneruskan konteks percakapan.
+- **Mode Proyek / Workspace**: preset sekali klik per proyek (mis. KelasPaham, Kota Belajar, Logo) berisi akun tujuan, grup aktif tujuan, halaman tujuan, dan catatan. Simpan tampilan saat ini atau atur manual; daftar di sidebar terurut dari yang terakhir dipakai. Aktivasi hanya berpindah tampilan — tidak menjalankan CLI/prompt otomatis dan tidak mengubah skill/folder CLI (preset skill/folder CLI adalah rencana lanjutan). Workspace ikut tersimpan terenkripsi, ikut backup `.musebackup`, dan ikut ter-merge saat impor/WebDAV.
 - **Grup chat multi-akun**: beberapa akun Muse (dan API OpenAI-compatible / CLI lokal seperti Claude Code dan Codex) dalam satu grup, dengan mode paralel, review berurutan, dan relay antar-agent.
 - **Relay HP (Muse Relay)**: kendalikan akun dari HP lewat QR pairing — jalur LAN/Tailscale, atau relay Cloudflare Worker milikmu sendiri dengan enkripsi ujung-ke-ujung AES-256-GCM.
 - **Skill & plugin**: kelola `SKILL.md` dan plugin deklaratif (CSS/template/webhook, tanpa eksekusi JS dari manifest).

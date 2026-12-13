@@ -337,7 +337,7 @@ mod tests {
   use super::parse_checksum_content;
 
   const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-  const ASSET: &str = "Muse-Hub-1.0.6-Windows-x64-setup.exe";
+  const ASSET: &str = "Muse-Hub-1.1.0-Windows-x64-setup.exe";
 
   #[test]
   fn parses_sha256sum_format_without_trailing_newline() {
