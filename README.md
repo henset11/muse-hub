@@ -13,6 +13,7 @@ Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Rilis saat ini **v1
 ## Fitur
 
 - **Banyak akun terisolasi**: setiap akun Muse punya penyimpanan sesi sendiri (macOS `WKWebsiteDataStore` per akun, Windows folder WebView2 per akun), jadi cookie/login tidak tercampur. Pindah akun dengan satu klik.
+- **Login biasa sebagai jalur utama**: tambah akun membuka halaman login Muse di dalam aplikasi — masuk seperti biasa, tanpa perlu memasukkan cookie. Impor cookie (jalur lama untuk memindahkan sesi dari browser lain) tetap tersedia, tersembunyi di "Opsi lanjutan" pada dialog tambah/pengaturan akun.
 - **Pantau kuota**: sisa kuota mingguan dan kuota ekstra tiap akun, plus pindah cepat ke akun yang kuotanya paling segar, termasuk meneruskan konteks percakapan.
 - **Grup chat multi-akun**: beberapa akun Muse (dan API OpenAI-compatible / CLI lokal seperti Claude Code dan Codex) dalam satu grup, dengan mode paralel, review berurutan, dan relay antar-agent.
 - **Relay HP (Muse Relay)**: kendalikan akun dari HP lewat QR pairing — jalur LAN/Tailscale, atau relay Cloudflare Worker milikmu sendiri dengan enkripsi ujung-ke-ujung AES-256-GCM.

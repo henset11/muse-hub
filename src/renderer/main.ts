@@ -193,6 +193,7 @@ type ModalState =
       timezone: string;
       cookieText: string;
       proxyTestMsg: string;
+      advancedOpen: boolean;
     }
   | {
       kind: "quick_prompts";
@@ -923,7 +924,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
       </div>
 
       <div class="acc-ops" data-stop-prop="1">
-        <button class="btn xs ghost" data-edit-account="${esc(acc.id)}" title="Pengaturan akun / tag / proxy / Cookie">${ICO.sliders} Konfigurasi</button>
+        <button class="btn xs ghost" data-edit-account="${esc(acc.id)}" title="Pengaturan akun / tag / proxy">${ICO.sliders} Konfigurasi</button>
         <div class="spacer"></div>
         <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "Lepas sematan" : "Sematkan akun"}">${ICO.pin}</button>
         <button class="icon-op" data-copy-cookie="${esc(acc.id)}" title="Salin Cookie (Netscape)">${ICO.cookie}</button>
@@ -2380,10 +2381,11 @@ function renderModal(): string {
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
           <div class="modal-head">
-            <span>${modal.editingId ? "Pengaturan Akun & Impor Cookie" : "Tambah Akun Muse"}</span>
+            <span>${modal.editingId ? t("accountSettings", languagePref) : t("loginMuseTitle", languagePref)}</span>
             <button class="icon-op" id="btn-close-modal">${ICO.close}</button>
           </div>
           <div class="modal-body">
+            ${modal.editingId ? "" : `<div class="hint-text">${t("loginMuseHint", languagePref)}</div>`}
             <div class="field">
               <label>Nama akun / nama catatan (kosongkan untuk mengenali email otomatis)</label>
               <input id="m-acc-alias" class="input" placeholder="Mis. Muse utama / work@gmail.com" value="${esc(modal.alias)}" />
@@ -2413,15 +2415,18 @@ function renderModal(): string {
               <label>Zona waktu kustom (opsional, mis. America/Los_Angeles, Asia/Jakarta)</label>
               <input id="m-acc-tz" class="input" placeholder="Kosongkan untuk mengikuti zona waktu sistem" value="${esc(modal.timezone)}" />
             </div>
-            <div class="field">
-              <label>Impor Cookie (opsional, mendukung array JSON / Netscape cookies.txt / header Cookie HTTP)</label>
-              <textarea id="m-acc-cookie" class="textarea mono" rows="4" placeholder="Tempel Cookie muse.ai (dan opsional meta.com); sistem menyaring domain lain secara otomatis…">${esc(modal.cookieText)}</textarea>
-              <div class="hint-text">Tips: bila Cookie.muse.ai dan.meta.com sama-sama ada, email asli dapat dikenali otomatis.</div>
-            </div>
+            <details class="advanced-options" id="m-acc-advanced" ${modal.advancedOpen || modal.cookieText ? "open" : ""}>
+              <summary>${t("advancedOptions", languagePref)}</summary>
+              <div class="field">
+                <label>${t("cookieImportLabel", languagePref)}</label>
+                <textarea id="m-acc-cookie" class="textarea mono" rows="4" placeholder="Tempel Cookie muse.ai (dan opsional meta.com); sistem menyaring domain lain secara otomatis…">${esc(modal.cookieText)}</textarea>
+                <div class="hint-text">${t("cookieImportHint", languagePref)}</div>
+              </div>
+            </details>
           </div>
           <div class="modal-foot">
             <button class="btn" id="btn-cancel-modal">Batal</button>
-            <button class="btn primary" id="btn-submit-account">${modal.editingId ? "Simpan Perubahan" : "Buat & Buka"}</button>
+            <button class="btn primary" id="btn-submit-account">${modal.editingId ? "Simpan Perubahan" : t("createAndLogin", languagePref)}</button>
           </div>
         </div>
       </div>
@@ -3091,6 +3096,7 @@ function openAddAccountModal(): Promise<void> {
     timezone: "",
     cookieText: "",
     proxyTestMsg: "",
+    advancedOpen: false,
   });
 }
 
@@ -3470,6 +3476,7 @@ function bindEvents(): void {
         timezone: acc.timezone || "",
         cookieText: "",
         proxyTestMsg: "",
+        advancedOpen: false,
       });
     };
   });
@@ -4295,6 +4302,11 @@ function bindEvents(): void {
 
   if (modal?.kind === "account") {
     const m = modal;
+    // Impor cookie adalah jalur legacy: tersembunyi di "Opsi lanjutan".
+    // Ingat status bukanya agar tidak tertutup lagi saat modal dirender ulang.
+    document.getElementById("m-acc-advanced")?.addEventListener("toggle", (ev) => {
+      m.advancedOpen = (ev.currentTarget as HTMLDetailsElement).open;
+    });
     document.getElementById("btn-test-proxy")?.addEventListener("click", () => {
       const proxy = (document.getElementById("m-acc-proxy") as HTMLInputElement)?.value || "";
       m.alias = (document.getElementById("m-acc-alias") as HTMLInputElement)?.value || "";

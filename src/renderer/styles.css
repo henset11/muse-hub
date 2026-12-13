@@ -2061,6 +2061,28 @@ button {
   align-items: center;
 }
 
+/* Opsi lanjutan (impor cookie legacy): tertutup secara bawaan */
+.advanced-options {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.advanced-options summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.advanced-options summary:hover {
+  color: var(--text-sub);
+}
+
+.advanced-options .field {
+  margin-top: 10px;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;
