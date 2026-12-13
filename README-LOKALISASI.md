@@ -10,8 +10,8 @@ dengan struktur folder yang sama seperti repo `henset11/muse-hub`.
    path foldernya (mis. `src/renderer/main.ts` tetap di folder `src/renderer/`),
    menimpa file lama. Cara lain: salin menimpa clone lokal kamu lalu push.
 3. Jalankan lagi workflow **Build Windows Client** di tab Actions.
-   (Untuk release: terbitkan Release tag `v1.7.5` dulu, lalu Run workflow
-   dengan `release_tag` = `v1.7.5`.)
+   (Untuk release: terbitkan Release tag `v1.0.5` dulu, lalu Run workflow
+   dengan `release_tag` = `v1.0.5`.)
 4. Unduh artifact/installer baru dan install menimpa versi lama.
 
 ## Catatan penting
