@@ -16,7 +16,8 @@ use crate::models::{
   merge_site_adapters, now_ms, resolve_adapter_for_host, save_store_atomic, AccountBotState,
   AccountPageError, BackupPayload, CookieSpec, DownloadItemRecord, ExternalAgentRecord,
   GroupChatMessage, GroupChatRecord, GroupMemberRole, GroupSharedSkill, ManagerSnapshot, MemberKey,
-  MuseAccountRecord, MuseStoreFile, PluginSlashCommand, QuickPromptRecord, QuotaDetail, RelayState,
+  MuseAccountRecord, MuseStoreFile, PendingCliConfirmation, PluginSlashCommand, QuickPromptRecord,
+  QuotaDetail, RelayState,
   SiteAdapterConfig, SiteAdaptersSnapshot, SkillRecord, SyncImportSummary, UpdateState,
   WebDavConfig,
 };
@@ -37,6 +38,115 @@ const TOP_BAR_HEIGHT: f64 = 44.0;
 const ACCOUNT_SUBBAR_HEIGHT: f64 = 78.0;
 const MAX_WARM_VIEWS: usize = 8;
 const AUTO_ROUTE_COOLDOWN_MS: i64 = 45_000;
+/// Batas waktu menunggu konfirmasi desktop untuk eksekusi CLI; lewat = ditolak.
+const CLI_CONFIRM_TIMEOUT_SECS: u64 = 300;
+
+/// Asal pemicu eksekusi CLI lokal dari chat grup (gerbang konfirmasi desktop).
+/// Cerminan logika bersama di src/shared/group-engine.ts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliTriggerOrigin {
+  /// Pengguna desktop menyebut @NamaCLI/@cli/@semua/@all, memilih chip
+  /// target/saluran CLI, atau menekan retry di desktop. Tanpa konfirmasi.
+  /// Keputusan: @semua/@all dari desktop = eksplisit (diketik sengaja).
+  DesktopExplicit,
+  /// Pesan desktop tanpa mention/target; CLI ikut default semua anggota.
+  DesktopImplicit,
+  /// Pesan dari HP lewat relay (walau menyebut @cli/@semua).
+  Relay,
+  /// Dipicu agent/tahap lanjutan: review kritik/sintesis, pengganti failover.
+  Agent,
+}
+
+impl CliTriggerOrigin {
+  fn as_str(&self) -> &'static str {
+    match self {
+      Self::DesktopExplicit => "desktop_explicit",
+      Self::DesktopImplicit => "desktop_implicit",
+      Self::Relay => "relay",
+      Self::Agent => "agent",
+    }
+  }
+
+  fn label_id(&self) -> &'static str {
+    match self {
+      Self::DesktopExplicit => "diminta eksplisit dari desktop",
+      Self::DesktopImplicit => "pesan desktop tanpa menyebut CLI ini secara khusus",
+      Self::Relay => "pesan dari HP lewat relay",
+      Self::Agent => "dipicu agent/tahap lanjutan (review atau pengganti failover)",
+    }
+  }
+
+  fn requires_confirmation(&self, trusted_for_session: bool) -> bool {
+    *self != Self::DesktopExplicit && !trusted_for_session
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliConfirmDecision {
+  Deny,
+  AllowOnce,
+  TrustGroupSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliGateOutcome {
+  Allowed,
+  Denied,
+  TimedOut,
+}
+
+/// Sumber pesan grup: UI desktop atau relay HP. Relay tidak pernah eksplisit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GroupSendSource {
+  Desktop,
+  Relay,
+}
+
+struct PendingCliGate {
+  info: PendingCliConfirmation,
+  trust_key: String,
+  responder: tokio::sync::oneshot::Sender<CliConfirmDecision>,
+}
+
+/// Kunci "percaya grup ini sesi ini": grup+agent+command/args/workdir persis.
+/// Mengubah perintah/args/folder kerja membatalkan kepercayaan.
+fn cli_trust_key(group_id: &str, agent: &ExternalAgentRecord) -> String {
+  serde_json::json!([
+    group_id,
+    agent.id,
+    agent.command.clone().unwrap_or_default(),
+    agent.args,
+    agent.workdir.clone().unwrap_or_default(),
+  ])
+  .to_string()
+}
+
+fn cli_command_summary(agent: &ExternalAgentRecord) -> String {
+  let mut parts: Vec<String> = Vec::new();
+  parts.push(agent.command.clone().unwrap_or_default().trim().to_string());
+  for a in &agent.args {
+    parts.push(
+      a.replace("{{prompt}}", "<prompt>")
+        .replace("{prompt}", "<prompt>"),
+    );
+  }
+  let mut summary = parts.join(" ").trim().to_string();
+  if let Some(wd) = &agent.workdir {
+    if !wd.trim().is_empty() {
+      summary.push_str(&format!("  (folder kerja: {})", wd.trim()));
+    }
+  }
+  summary.chars().take(220).collect()
+}
+
+fn cli_task_snippet(raw_content: &str) -> String {
+  let collapsed = raw_content.split_whitespace().collect::<Vec<_>>().join(" ");
+  let mut snippet: String = collapsed.chars().take(280).collect();
+  if collapsed.chars().count() > 280 {
+    snippet.push('…');
+  }
+  snippet
+}
 
 struct WarmEntry {
   account_id: String,
@@ -76,6 +186,10 @@ struct InnerState {
   downloads: Vec<DownloadItemRecord>,
   pending_dl_by_url: HashMap<String, VecDeque<(String, PathBuf)>>,
   relay_state: RelayState,
+  /// Antrean konfirmasi CLI yang sedang ditahan (in-memory saja).
+  pending_cli_gates: Vec<PendingCliGate>,
+  /// Kunci cli_trust_key yang dipercaya sampai aplikasi ditutup (in-memory).
+  trusted_cli_keys: HashSet<String>,
 }
 
 pub struct AppManager {
@@ -129,6 +243,8 @@ impl AppManager {
         downloads: Vec::new(),
         pending_dl_by_url: HashMap::new(),
         relay_state: RelayState::idle(17420),
+        pending_cli_gates: Vec::new(),
+        trusted_cli_keys: HashSet::new(),
       }),
     }
   }
@@ -193,6 +309,11 @@ impl AppManager {
       update_state: st.update_state.clone(),
       downloads: st.downloads.clone(),
       relay_state: st.relay_state.clone(),
+      pending_cli_confirmations: st
+        .pending_cli_gates
+        .iter()
+        .map(|g| g.info.clone())
+        .collect(),
     }
   }
 
@@ -1969,7 +2090,9 @@ impl AppManager {
         let content = arg0.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
         let targets: Option<Vec<MemberKey>> = arg0.get("targetMembers").and_then(|v| serde_json::from_value(v.clone()).ok());
         let auto_ch: Option<Vec<String>> = arg0.get("autoChannels").and_then(|v| serde_json::from_value(v.clone()).ok());
-        let snap = self.send_group_message(app, gid, content, targets, auto_ch).await?;
+        let snap = self
+          .send_group_message(app, gid, content, targets, auto_ch, GroupSendSource::Desktop)
+          .await?;
         Ok(serde_json::to_value(snap).unwrap())
       }
 
@@ -1977,6 +2100,20 @@ impl AppManager {
         let gid = arg0.as_str().ok_or("groupId tidak disertakan")?.to_string();
         let mid = arg1.as_str().ok_or("messageId tidak disertakan")?.to_string();
         let snap = self.retry_group_message(app, gid, mid).await?;
+        Ok(serde_json::to_value(snap).unwrap())
+      }
+
+      // Jawaban modal konfirmasi CLI dari UI desktop saja. Keputusan tidak
+      // dikenal / id basi (sudah timeout) diperlakukan fail-closed: tidak
+      // ada eksekusi yang dilepas.
+      "respondCliConfirmation" => {
+        let cid = arg0.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let decision = match arg0.get("decision").and_then(|v| v.as_str()).unwrap_or("") {
+          "allow_once" => CliConfirmDecision::AllowOnce,
+          "trust_group_session" => CliConfirmDecision::TrustGroupSession,
+          _ => CliConfirmDecision::Deny,
+        };
+        let snap = self.respond_cli_confirmation(app, &cid, decision).await;
         Ok(serde_json::to_value(snap).unwrap())
       }
 
@@ -2766,6 +2903,97 @@ impl AppManager {
     Ok(usable[0].0.clone())
   }
 
+  /// Gerbang konfirmasi desktop sebelum CLI lokal dijalankan. Menahan
+  /// eksekusi secara async tanpa memegang Mutex InnerState saat menunggu.
+  async fn confirm_cli_execution(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    group_id: &str,
+    member: &EligibleMember,
+    agent: &ExternalAgentRecord,
+    raw_content: &str,
+    origin: CliTriggerOrigin,
+  ) -> CliGateOutcome {
+    let trust_key = cli_trust_key(group_id, agent);
+    let (tx, rx) = tokio::sync::oneshot::channel::<CliConfirmDecision>();
+    {
+      let mut st = self.inner.lock().await;
+      let trusted = st.trusted_cli_keys.contains(&trust_key);
+      if !origin.requires_confirmation(trusted) {
+        return CliGateOutcome::Allowed;
+      }
+      let group_name = st
+        .store
+        .group_chats
+        .iter()
+        .find(|g| g.id == group_id)
+        .map(|g| g.name.clone())
+        .unwrap_or_default();
+      st.pending_cli_gates.push(PendingCliGate {
+        info: PendingCliConfirmation {
+          id: uuid::Uuid::new_v4().to_string(),
+          group_id: group_id.to_string(),
+          group_name,
+          agent_name: member.alias.clone(),
+          command_summary: cli_command_summary(agent),
+          task_snippet: cli_task_snippet(raw_content),
+          origin: origin.as_str().to_string(),
+          created_at_ms: now_ms(),
+        },
+        trust_key,
+        responder: tx,
+      });
+    }
+    self.emit_snapshot(app).await;
+    match tokio::time::timeout(Duration::from_secs(CLI_CONFIRM_TIMEOUT_SECS), rx).await {
+      Ok(Ok(CliConfirmDecision::AllowOnce)) | Ok(Ok(CliConfirmDecision::TrustGroupSession)) => {
+        CliGateOutcome::Allowed
+      }
+      Ok(Ok(CliConfirmDecision::Deny)) | Ok(Err(_)) => CliGateOutcome::Denied,
+      Err(_) => {
+        // Timeout = tolak. Buang antrean basi agar modal tidak menggantung.
+        let mut st = self.inner.lock().await;
+        st.pending_cli_gates.retain(|g| !g.responder.is_closed());
+        drop(st);
+        self.emit_snapshot(app).await;
+        CliGateOutcome::TimedOut
+      }
+    }
+  }
+
+  async fn respond_cli_confirmation(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    confirmation_id: &str,
+    decision: CliConfirmDecision,
+  ) -> ManagerSnapshot {
+    {
+      let mut st = self.inner.lock().await;
+      if let Some(pos) = st
+        .pending_cli_gates
+        .iter()
+        .position(|g| g.info.id == confirmation_id)
+      {
+        let gate = st.pending_cli_gates.remove(pos);
+        if decision == CliConfirmDecision::TrustGroupSession {
+          st.trusted_cli_keys.insert(gate.trust_key.clone());
+          // Lepas juga antrean lain dengan kunci persis sama.
+          let mut i = 0;
+          while i < st.pending_cli_gates.len() {
+            if st.pending_cli_gates[i].trust_key == gate.trust_key {
+              let other = st.pending_cli_gates.remove(i);
+              let _ = other.responder.send(CliConfirmDecision::AllowOnce);
+            } else {
+              i += 1;
+            }
+          }
+        }
+        let _ = gate.responder.send(decision);
+      }
+    }
+    self.emit_snapshot(app).await
+  }
+
   async fn send_group_message(
     self: &Arc<Self>,
     app: &AppHandle,
@@ -2773,6 +3001,7 @@ impl AppManager {
     content: String,
     target_members: Option<Vec<MemberKey>>,
     auto_channels: Option<Vec<String>>,
+    source: GroupSendSource,
   ) -> Result<ManagerSnapshot, String> {
     if content.is_empty() {
       return Err("Isi pesan tidak boleh kosong".into());
@@ -2786,15 +3015,17 @@ impl AppManager {
         return Err("Chat grup saat ini tidak memiliki anggota online yang tersedia".into());
       }
       let parsed = parse_at_mentions(&content, &eligible);
-      let mut dispatch_list: Vec<(EligibleMember, Option<String>)> = Vec::new();
+      // Tuple ketiga = dituju eksplisit (@Nama/@saluran/@semua/chip target).
+      // Fallback "semua anggota" adalah satu-satunya jalur implisit.
+      let mut dispatch_list: Vec<(EligibleMember, Option<String>, bool)> = Vec::new();
       if parsed.mention_all {
-        dispatch_list = eligible.iter().cloned().map(|m| (m, None)).collect();
+        dispatch_list = eligible.iter().cloned().map(|m| (m, None, true)).collect();
       } else {
         let explicit = if !parsed.keys.is_empty() { parsed.keys } else { target_members.unwrap_or_default() };
         for k in explicit {
           if let Some(hit) = eligible.iter().find(|m| m.key == k) {
-            if !dispatch_list.iter().any(|(d, _)| d.key == k) {
-              dispatch_list.push((hit.clone(), None));
+            if !dispatch_list.iter().any(|(d, _, _)| d.key == k) {
+              dispatch_list.push((hit.clone(), None, true));
             }
           }
         }
@@ -2803,20 +3034,20 @@ impl AppManager {
           if !all_ch.contains(&ch) { all_ch.push(ch); }
         }
         for ch in all_ch {
-          if !dispatch_list.iter().any(|(d, _)| d.key.kind == ch) {
-            let excl: Vec<MemberKey> = dispatch_list.iter().map(|(d, _)| d.key.clone()).collect();
+          if !dispatch_list.iter().any(|(d, _, _)| d.key.kind == ch) {
+            let excl: Vec<MemberKey> = dispatch_list.iter().map(|(d, _, _)| d.key.clone()).collect();
             let picked = Self::pick_auto_channel_locked(&st, &g_clone, &ch, &eligible, &excl)?;
             st.last_assigned_ms.insert(picked.key.key_id(), now_ms());
-            dispatch_list.push((picked, Some(ch)));
+            dispatch_list.push((picked, Some(ch), true));
           }
         }
         if dispatch_list.is_empty() {
-          dispatch_list = eligible.iter().cloned().map(|m| (m, None)).collect();
+          dispatch_list = eligible.iter().cloned().map(|m| (m, None, false)).collect();
         }
       }
 
       let ts = now_ms();
-      let targets: Vec<MemberKey> = dispatch_list.iter().map(|(m, _)| m.key.clone()).collect();
+      let targets: Vec<MemberKey> = dispatch_list.iter().map(|(m, _, _)| m.key.clone()).collect();
       st.store.group_chats[g_idx].messages.push(GroupChatMessage {
         id: uuid::Uuid::new_v4().to_string(),
         role: "user".into(),
@@ -2833,8 +3064,13 @@ impl AppManager {
       });
 
       let total = dispatch_list.len();
-      let mut jobs: Vec<(EligibleMember, String, Option<String>)> = Vec::new();
-      for (idx, (m, auto_ch)) in dispatch_list.into_iter().enumerate() {
+      let mut jobs: Vec<(EligibleMember, String, Option<String>, CliTriggerOrigin)> = Vec::new();
+      for (idx, (m, auto_ch, explicitly_targeted)) in dispatch_list.into_iter().enumerate() {
+        let origin = match source {
+          GroupSendSource::Relay => CliTriggerOrigin::Relay,
+          GroupSendSource::Desktop if explicitly_targeted => CliTriggerOrigin::DesktopExplicit,
+          GroupSendSource::Desktop => CliTriggerOrigin::DesktopImplicit,
+        };
         let stage = if g_clone.workflow_mode == "review" && total >= 2 {
           if idx == 0 { Some("Draf awal".into()) }
           else if idx == total - 1 && total >= 3 { Some("Kesimpulan akhir".into()) }
@@ -2857,7 +3093,7 @@ impl AppManager {
           hop_depth: 0,
           auto_routed_channel: auto_ch.clone(),
         });
-        jobs.push((m, mid, auto_ch));
+        jobs.push((m, mid, auto_ch, origin));
       }
       (g_clone.workflow_mode, jobs)
     };
@@ -2870,14 +3106,14 @@ impl AppManager {
         mgr.run_review_pipeline(&app_c, &group_id, &content, jobs).await;
       });
     } else {
-      for (member, msg_id, auto_ch) in jobs {
+      for (member, msg_id, auto_ch, origin) in jobs {
         let m_c = Arc::clone(&mgr);
         let a_c = app_c.clone();
         let gid_c = group_id.clone();
         let raw_c = content.clone();
         tauri::async_runtime::spawn(async move {
           let _ = m_c
-            .run_member_turn_with_failover(&a_c, &gid_c, member, &msg_id, &raw_c, None, 0, auto_ch)
+            .run_member_turn_with_failover(&a_c, &gid_c, member, &msg_id, &raw_c, None, 0, auto_ch, origin)
             .await;
         });
       }
@@ -2921,7 +3157,17 @@ impl AppManager {
     let app_c = app.clone();
     tauri::async_runtime::spawn(async move {
       let _ = mgr
-        .run_member_turn_with_failover(&app_c, &group_id, member, &message_id, &raw_content, None, 0, auto_ch)
+        .run_member_turn_with_failover(
+          &app_c,
+          &group_id,
+          member,
+          &message_id,
+          &raw_content,
+          None,
+          0,
+          auto_ch,
+          CliTriggerOrigin::DesktopExplicit,
+        )
         .await;
     });
     Ok(snap)
@@ -2959,7 +3205,7 @@ impl AppManager {
     app: &AppHandle,
     group_id: &str,
     raw_content: &str,
-    jobs: Vec<(EligibleMember, String, Option<String>)>,
+    jobs: Vec<(EligibleMember, String, Option<String>, CliTriggerOrigin)>,
   ) {
     let draft_job = &jobs[0];
     let draft_instr = build_review_stage_instruction("draft", "", &draft_job.0.alias, &[]);
@@ -2973,6 +3219,7 @@ impl AppManager {
         Some(&draft_instr),
         0,
         draft_job.2.clone(),
+        draft_job.3,
       )
       .await
     else {
@@ -2987,7 +3234,7 @@ impl AppManager {
     let mut critiques = Vec::new();
     for cj in crit_slice {
       if let Some((cm, cr)) = self
-        .run_member_turn_with_failover(app, group_id, cj.0.clone(), &cj.1, raw_content, Some(&crit_instr), 0, cj.2.clone())
+        .run_member_turn_with_failover(app, group_id, cj.0.clone(), &cj.1, raw_content, Some(&crit_instr), 0, cj.2.clone(), CliTriggerOrigin::Agent)
         .await
       {
         critiques.push((cm.alias, cr));
@@ -2997,7 +3244,7 @@ impl AppManager {
       if let Some(synth_job) = jobs.last() {
         let synth_instr = build_review_stage_instruction("synthesis", &draft_reply, &draft_m.alias, &critiques);
         let _ = self
-          .run_member_turn_with_failover(app, group_id, synth_job.0.clone(), &synth_job.1, raw_content, Some(&synth_instr), 0, synth_job.2.clone())
+          .run_member_turn_with_failover(app, group_id, synth_job.0.clone(), &synth_job.1, raw_content, Some(&synth_instr), 0, synth_job.2.clone(), CliTriggerOrigin::Agent)
           .await;
       }
     }
@@ -3014,9 +3261,10 @@ impl AppManager {
     stage_instr: Option<&str>,
     hop_depth: i32,
     auto_ch: Option<String>,
+    origin: CliTriggerOrigin,
   ) -> Option<(EligibleMember, String)> {
     if let Some(reply) = self
-      .run_single_member_turn(app, group_id, &member, msg_id, raw_content, stage_instr, hop_depth)
+      .run_single_member_turn(app, group_id, &member, msg_id, raw_content, stage_instr, hop_depth, origin)
       .await
     {
       let mut st = self.inner.lock().await;
@@ -3047,8 +3295,9 @@ impl AppManager {
       picked
     };
     self.persist_and_emit(app).await;
+    // Pengganti failover dipilih sistem, bukan pengguna: origin agent.
     if let Some(reply2) = self
-      .run_single_member_turn(app, group_id, &next_m, msg_id, raw_content, stage_instr, hop_depth)
+      .run_single_member_turn(app, group_id, &next_m, msg_id, raw_content, stage_instr, hop_depth, CliTriggerOrigin::Agent)
       .await
     {
       return Some((next_m, reply2));
@@ -3066,6 +3315,7 @@ impl AppManager {
     raw_content: &str,
     stage_instr: Option<&str>,
     hop_depth: i32,
+    origin: CliTriggerOrigin,
   ) -> Option<String> {
     let busy_key = member.key.key_id();
     {
@@ -3088,7 +3338,7 @@ impl AppManager {
     }
 
     let result = self
-      .execute_member_turn_inner(app, group_id, member, msg_id, raw_content, stage_instr, hop_depth)
+      .execute_member_turn_inner(app, group_id, member, msg_id, raw_content, stage_instr, hop_depth, origin)
       .await;
 
     {
@@ -3116,6 +3366,7 @@ impl AppManager {
     raw_content: &str,
     stage_instr: Option<&str>,
     hop_depth: i32,
+    origin: CliTriggerOrigin,
   ) -> Option<String> {
     let (prompts, fp, sync_key, ext_agent, adapter_overrides) = {
       let st = self.inner.lock().await;
@@ -3138,6 +3389,49 @@ impl AppManager {
         self.update_msg(app, group_id, msg_id, Some("error"), None, Some(Some("Anggota eksternal telah dihapus".into())), true).await;
         return None;
       };
+      if ext.kind != "openai_api" {
+        // Satu-satunya choke point eksekusi CLI lokal di Windows.
+        match self
+          .confirm_cli_execution(app, group_id, member, &ext, raw_content, origin)
+          .await
+        {
+          CliGateOutcome::Allowed => {}
+          CliGateOutcome::Denied => {
+            self
+              .update_msg(
+                app,
+                group_id,
+                msg_id,
+                Some("error"),
+                None,
+                Some(Some(format!(
+                  "Eksekusi CLI lokal ditolak di desktop ({}). Perintah tidak dijalankan.",
+                  origin.label_id()
+                ))),
+                true,
+              )
+              .await;
+            return None;
+          }
+          CliGateOutcome::TimedOut => {
+            self
+              .update_msg(
+                app,
+                group_id,
+                msg_id,
+                Some("error"),
+                None,
+                Some(Some(format!(
+                  "Konfirmasi CLI lokal tidak dijawab dalam 5 menit sehingga ditolak otomatis ({}). Perintah tidak dijalankan.",
+                  origin.label_id()
+                ))),
+                true,
+              )
+              .await;
+            return None;
+          }
+        }
+      }
       let res = if ext.kind == "openai_api" {
         execute_openai_api_turn(&ext, &prompts.system_prompt, &prompts.user_prompt, |_| {}).await
       } else {
@@ -4025,8 +4319,11 @@ impl AppManager {
         if text.is_empty() {
           return Err("Isi pesan tidak boleh kosong".into());
         }
-        let payload = json!({ "groupId": gid, "content": text });
-        let _ = Box::pin(self.dispatch(app, "sendGroupMessage", vec![payload])).await?;
+        // Jalur relay ditandai eksplisit sebagai origin relay agar CLI
+        // wajib konfirmasi desktop; jangan lewat dispatch desktop.
+        let _ = self
+          .send_group_message(app, gid.to_string(), text.to_string(), None, None, GroupSendSource::Relay)
+          .await?;
         Ok(json!({ "ok": true }))
       }
 

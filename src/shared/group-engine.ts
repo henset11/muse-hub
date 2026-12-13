@@ -1,5 +1,6 @@
 import { AUTO_ROUTE_COOLDOWN_MS, evaluateAccountQuota } from "./quota";
 import type {
+  CliTriggerOrigin,
   ExternalAgentRecord,
   GroupChatRecord,
   GroupSharedSkill,
@@ -384,6 +385,85 @@ export function summarizeLatestRoundForContext(group: GroupChatRecord): string |
     lines.push(`- ${rep.senderName}${stageTag}: ${snippet}`);
   }
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Gerbang konfirmasi CLI lokal (cerminan logika native Windows/macOS).
+//
+// CLI lokal (Claude Code/Codex/dll) menjalankan perintah di komputer pengguna,
+// jadi pemicunya dibedakan:
+// - desktop_explicit: pengguna desktop menyebut @NamaCLI / @cli / @semua
+//   (@all), memilih chip target CLI / chip saluran CLI, atau menekan retry
+//   di desktop. Jalan langsung tanpa konfirmasi ganda.
+//   Keputusan: @semua/@all dari desktop dianggap eksplisit karena diketik
+//   sengaja untuk memanggil semua anggota termasuk CLI.
+// - desktop_implicit: pesan desktop tanpa mention/target, CLI ikut hanya
+//   karena default "semua anggota". Wajib konfirmasi.
+// - relay: pesan dari HP lewat relay (termasuk bila menyebut @cli/@semua).
+//   Wajib konfirmasi di desktop.
+// - agent: dipicu agent/tahap lanjutan (review tahap kritik/sintesis,
+//   estafet A2A, pengganti failover). Wajib konfirmasi di desktop.
+// "Percaya grup ini untuk sesi berjalan" melewati gerbang berikutnya hanya
+// untuk kunci grup+agent+command/args/workdir yang sama, in-memory native
+// saja (hilang saat aplikasi ditutup). Timeout konfirmasi = tolak.
+
+export type { CliTriggerOrigin };
+
+export function resolveCliTriggerOrigin(params: {
+  source: "desktop" | "relay" | "agent";
+  explicitlyTargeted: boolean;
+}): CliTriggerOrigin {
+  if (params.source === "relay") return "relay";
+  if (params.source === "agent") return "agent";
+  return params.explicitlyTargeted ? "desktop_explicit" : "desktop_implicit";
+}
+
+/** Apakah anggota ini dituju secara eksplisit oleh pengguna desktop? */
+export function isExplicitCliTarget(params: {
+  member: MemberKey;
+  mentionAll: boolean;
+  mentionedKeys: MemberKey[];
+  targetMembers: MemberKey[];
+  mentionedChannels: MemberKind[];
+  autoChannels: MemberKind[];
+}): boolean {
+  if (params.mentionAll) return true;
+  if (params.mentionedKeys.some((k) => memberKeysEqual(k, params.member))) return true;
+  if (params.targetMembers.some((k) => memberKeysEqual(k, params.member))) return true;
+  if (params.member.kind === "cli") {
+    if (params.mentionedChannels.includes("cli")) return true;
+    if (params.autoChannels.includes("cli")) return true;
+  }
+  return false;
+}
+
+export function cliConfirmationRequired(
+  origin: CliTriggerOrigin,
+  trustedForSession: boolean
+): boolean {
+  if (origin === "desktop_explicit") return false;
+  if (trustedForSession) return false;
+  return true;
+}
+
+/**
+ * Kunci kepercayaan sesi: grup + agent + command/args/workdir persis.
+ * Mengubah perintah, args, atau folder kerja agent membatalkan kepercayaan.
+ */
+export function cliTrustKey(params: {
+  groupId: string;
+  agentId: string;
+  command: string;
+  args: string[];
+  workdir: string | null | undefined;
+}): string {
+  return JSON.stringify([
+    params.groupId,
+    params.agentId,
+    params.command,
+    params.args,
+    params.workdir ?? "",
+  ]);
 }
 
 export { AUTO_ROUTE_COOLDOWN_MS };

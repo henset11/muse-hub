@@ -449,6 +449,49 @@ private final class MobileMirrorView: NSObject, WKNavigationDelegate {
   }
 }
 
+/// Asal pemicu eksekusi CLI lokal dari chat grup (gerbang konfirmasi desktop).
+/// Cerminan logika bersama di src/shared/group-engine.ts.
+enum CliTriggerOrigin: String {
+  /// Pengguna desktop menyebut @NamaCLI/@cli/@semua/@all, memilih chip
+  /// target/saluran CLI, atau menekan retry di desktop. Tanpa konfirmasi.
+  /// Keputusan: @semua/@all dari desktop = eksplisit (diketik sengaja).
+  case desktopExplicit = "desktop_explicit"
+  /// Pesan desktop tanpa mention/target; CLI ikut default semua anggota.
+  case desktopImplicit = "desktop_implicit"
+  /// Pesan dari HP lewat relay (walau menyebut @cli/@semua).
+  case relay
+  /// Dipicu agent/tahap lanjutan: review kritik/sintesis, estafet A2A,
+  /// pengganti failover.
+  case agent
+
+  var labelId: String {
+    switch self {
+    case .desktopExplicit: return "diminta eksplisit dari desktop"
+    case .desktopImplicit: return "pesan desktop tanpa menyebut CLI ini secara khusus"
+    case .relay: return "pesan dari HP lewat relay"
+    case .agent: return "dipicu agent/tahap lanjutan (review, estafet A2A, atau pengganti failover)"
+    }
+  }
+
+  func requiresConfirmation(trustedForSession: Bool) -> Bool {
+    self != .desktopExplicit && !trustedForSession
+  }
+}
+
+enum CliConfirmDecision {
+  case deny
+  case allowOnce
+  case trustGroupSession
+  /// Internal: batas 5 menit lewat tanpa jawaban desktop = tolak.
+  case timedOut
+}
+
+/// Sumber pesan grup: UI desktop atau relay HP. Relay tidak pernah eksplisit.
+enum GroupSendSource {
+  case desktop
+  case relay
+}
+
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UNUserNotificationCenterDelegate {
   private var window: NSWindow!
@@ -487,6 +530,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
   private var lastAssignedMs: [String: Int64] = [:]
   private var stickyChannelAccount: [String: MemberKey] = [:]
   private var groupContextSynced: [String: String] = [:]
+  /// Antrean konfirmasi CLI yang sedang ditahan (in-memory saja).
+  private var pendingCliGates: [(info: PendingCliConfirmation, trustKey: String, continuation: CheckedContinuation<CliConfirmDecision, Never>)] = []
+  /// Kunci kepercayaan "grup ini sesi ini" (in-memory, hilang saat app ditutup).
+  private var trustedCliKeys: Set<String> = []
 
   private var probeTimer: Timer?
   private var silentSyncTimer: Timer?
@@ -1307,7 +1354,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       skillsDir: skillsDir.path,
       updateState: updateState,
       downloads: downloadItems,
-      relayState: relayState
+      relayState: relayState,
+      pendingCliConfirmations: pendingCliGates.map(\.info)
     )
   }
 
@@ -2698,6 +2746,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       guard let gid = args.first as? String, let mid = args[1] as? String else { throw AppError("缺少参数") }
       return try toJsonObj(try await retryGroupMessage(groupId: gid, messageId: mid))
 
+    // Jawaban modal konfirmasi CLI dari UI desktop saja. Keputusan tidak
+    // dikenal / id basi (sudah timeout) fail-closed: tidak ada yang dilepas.
+    case "respondCliConfirmation":
+      let p = (args.first as? [String: Any]) ?? [:]
+      let cid = (p["id"] as? String) ?? ""
+      let decision: CliConfirmDecision
+      switch (p["decision"] as? String) ?? "" {
+      case "allow_once": decision = .allowOnce
+      case "trust_group_session": decision = .trustGroupSession
+      default: decision = .deny
+      }
+      respondCliConfirmation(id: cid, decision: decision)
+      return try toJsonObj(makeSnapshot())
+
     // MARK: External Agents
     case "upsertExternalAgent":
       let p = (args.first as? [String: Any]) ?? [:]
@@ -3166,7 +3228,81 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     return usable[0].member
   }
 
-  private func sendGroupMessage(groupId: String, content: String, targetMembers: [MemberKey]?, autoChannels: [String]?) async throws -> ManagerSnapshot {
+  /// Kunci "percaya grup ini sesi ini": grup+agent+command/args/workdir persis.
+  private func cliTrustKey(groupId: String, agent: ExternalAgentRecord) -> String {
+    let parts: [Any] = [groupId, agent.id, agent.command, agent.args, agent.workdir ?? ""]
+    let data = (try? JSONSerialization.data(withJSONObject: parts)) ?? Data()
+    return String(data: data, encoding: .utf8) ?? "\(groupId)|\(agent.id)|\(agent.command)"
+  }
+
+  private func cliCommandSummary(agent: ExternalAgentRecord) -> String {
+    var parts = [agent.command.trimmingCharacters(in: .whitespaces)]
+    for a in agent.args {
+      parts.append(
+        a.replacingOccurrences(of: "{{prompt}}", with: "<prompt>")
+          .replacingOccurrences(of: "{prompt}", with: "<prompt>")
+      )
+    }
+    var summary = parts.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    if let wd = agent.workdir?.trimmingCharacters(in: .whitespaces), !wd.isEmpty {
+      summary += "  (folder kerja: \(wd))"
+    }
+    return String(summary.prefix(220))
+  }
+
+  /// Gerbang konfirmasi desktop sebelum CLI lokal dijalankan. Eksekusi
+  /// ditahan async lewat continuation; timeout 5 menit = tolak. Semua
+  /// penyelesaian melewati respondCliConfirmation (MainActor) sehingga
+  /// continuation tidak pernah di-resume dua kali.
+  private func confirmCliExecution(groupId: String, member: EligibleMember, agent: ExternalAgentRecord, rawContent: String, origin: CliTriggerOrigin) async -> CliConfirmDecision {
+    let trustKey = cliTrustKey(groupId: groupId, agent: agent)
+    guard origin.requiresConfirmation(trustedForSession: trustedCliKeys.contains(trustKey)) else {
+      return .allowOnce
+    }
+    let collapsed = rawContent.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    var snippet = String(collapsed.prefix(280))
+    if collapsed.count > 280 { snippet += "…" }
+    let info = PendingCliConfirmation(
+      id: UUID().uuidString.lowercased(),
+      groupId: groupId,
+      groupName: store.groupChats.first(where: { $0.id == groupId })?.name ?? "",
+      agentName: member.alias,
+      commandSummary: cliCommandSummary(agent: agent),
+      taskSnippet: snippet,
+      origin: origin.rawValue,
+      createdAtMs: nowMs()
+    )
+    return await withCheckedContinuation { continuation in
+      pendingCliGates.append((info: info, trustKey: trustKey, continuation: continuation))
+      emitSnapshot()
+      Task { @MainActor [weak self] in
+        try? await Task.sleep(nanoseconds: 300_000_000_000)
+        self?.respondCliConfirmation(id: info.id, decision: .timedOut)
+      }
+    }
+  }
+
+  private func respondCliConfirmation(id: String, decision: CliConfirmDecision) {
+    guard let idx = pendingCliGates.firstIndex(where: { $0.info.id == id }) else { return }
+    let gate = pendingCliGates.remove(at: idx)
+    if decision == .trustGroupSession {
+      trustedCliKeys.insert(gate.trustKey)
+      // Lepas juga antrean lain dengan kunci persis sama.
+      var i = 0
+      while i < pendingCliGates.count {
+        if pendingCliGates[i].trustKey == gate.trustKey {
+          let other = pendingCliGates.remove(at: i)
+          other.continuation.resume(returning: .allowOnce)
+        } else {
+          i += 1
+        }
+      }
+    }
+    gate.continuation.resume(returning: decision)
+    emitSnapshot()
+  }
+
+  private func sendGroupMessage(groupId: String, content: String, targetMembers: [MemberKey]?, autoChannels: [String]?, source: GroupSendSource = .desktop) async throws -> ManagerSnapshot {
     guard let gIdx = store.groupChats.firstIndex(where: { $0.id == groupId }) else { throw AppError("未找到群聊") }
     guard !content.isEmpty else { throw AppError("发送内容不能为空") }
     let g = store.groupChats[gIdx]
@@ -3174,23 +3310,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     guard !eligible.isEmpty else { throw AppError("当前群聊没有可用的在线成员") }
 
     let parsed = parseAtMentions(content, eligible: eligible)
-    var dispatchList: [(member: EligibleMember, autoChannel: String?)] = []
+    // explicitlyTargeted = dituju eksplisit (@Nama/@saluran/@semua/chip).
+    // Fallback "semua anggota" adalah satu-satunya jalur implisit.
+    var dispatchList: [(member: EligibleMember, autoChannel: String?, explicitlyTargeted: Bool)] = []
     if parsed.mentionAll {
-      dispatchList = eligible.map { ($0, nil) }
+      dispatchList = eligible.map { ($0, nil, true) }
     } else {
       let explicit = !parsed.keys.isEmpty ? parsed.keys : (targetMembers ?? [])
       for k in explicit {
         if let hit = eligible.first(where: { $0.key == k }), !dispatchList.contains(where: { $0.member.key == k }) {
-          dispatchList.append((hit, nil))
+          dispatchList.append((hit, nil, true))
         }
       }
       let allChannels = Array(Set((autoChannels ?? []) + parsed.channels))
       for ch in allChannels where !dispatchList.contains(where: { $0.member.key.kind == ch }) {
         let picked = try pickAutoChannel(group: g, channel: ch, eligible: eligible, excluded: dispatchList.map(\.member.key))
         lastAssignedMs[picked.key.keyId] = nowMs()
-        dispatchList.append((picked, ch))
+        dispatchList.append((picked, ch, true))
       }
-      if dispatchList.isEmpty { dispatchList = eligible.map { ($0, nil) } }
+      if dispatchList.isEmpty { dispatchList = eligible.map { ($0, nil, false) } }
     }
 
     let ts = nowMs()
@@ -3200,7 +3338,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       error: nil, stageLabel: nil, hopDepth: 0, autoRoutedChannel: nil
     ))
 
-    var jobs: [(member: EligibleMember, msgId: String, autoCh: String?)] = []
+    var jobs: [(member: EligibleMember, msgId: String, autoCh: String?, origin: CliTriggerOrigin)] = []
     let total = dispatchList.count
     for (idx, item) in dispatchList.enumerated() {
       var stage: String? = nil
@@ -3215,7 +3353,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         content: "", createdAtMs: ts + Int64(idx + 1), status: "queued", targets: [],
         error: nil, stageLabel: stage, hopDepth: 0, autoRoutedChannel: item.autoChannel
       ))
-      jobs.append((item.member, mid, item.autoChannel))
+      let origin: CliTriggerOrigin = source == .relay
+        ? .relay
+        : (item.explicitlyTargeted ? .desktopExplicit : .desktopImplicit)
+      jobs.append((item.member, mid, item.autoChannel, origin))
     }
     let snap = persistAndEmit()
 
@@ -3230,7 +3371,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       for job in jobs {
         Task { @MainActor in
           defer { if job.member.key.kind == "muse" { releaseGroupMember(job.member.key.keyId) } }
-          await runA2aChain(groupId: groupId, member: job.member, msgId: job.msgId, rawContent: content, hopDepth: 0, visited: visited, autoCh: job.autoCh)
+          await runA2aChain(groupId: groupId, member: job.member, msgId: job.msgId, rawContent: content, hopDepth: 0, visited: visited, autoCh: job.autoCh, origin: job.origin)
         }
       }
     } else {
@@ -3242,7 +3383,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       for job in jobs {
         Task { @MainActor in
           defer { if job.member.key.kind == "muse" { releaseGroupMember(job.member.key.keyId) } }
-          _ = await runMemberTurnWithFailover(groupId: groupId, member: job.member, msgId: job.msgId, rawContent: content, stageInstr: nil, hopDepth: 0, autoCh: job.autoCh)
+          _ = await runMemberTurnWithFailover(groupId: groupId, member: job.member, msgId: job.msgId, rawContent: content, stageInstr: nil, hopDepth: 0, autoCh: job.autoCh, origin: job.origin)
         }
       }
     }
@@ -3262,7 +3403,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     store.groupChats[gIdx].messages[mIdx].error = nil
     let snap = persistAndEmit()
     Task { @MainActor in
-      _ = await runMemberTurnWithFailover(groupId: groupId, member: EligibleMember(key: sender, alias: alias), msgId: messageId, rawContent: userContent, stageInstr: nil, hopDepth: 0, autoCh: autoCh)
+      _ = await runMemberTurnWithFailover(groupId: groupId, member: EligibleMember(key: sender, alias: alias), msgId: messageId, rawContent: userContent, stageInstr: nil, hopDepth: 0, autoCh: autoCh, origin: .desktopExplicit)
     }
     return snap
   }
@@ -3278,12 +3419,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     if persist { persistAndEmit() } else { emitSnapshot() }
   }
 
-  private func runReviewPipeline(groupId: String, rawContent: String, jobs: [(member: EligibleMember, msgId: String, autoCh: String?)]) async {
+  private func runReviewPipeline(groupId: String, rawContent: String, jobs: [(member: EligibleMember, msgId: String, autoCh: String?, origin: CliTriggerOrigin)]) async {
     let draftJob = jobs[0]
     guard let draftRes = await runMemberTurnWithFailover(
       groupId: groupId, member: draftJob.member, msgId: draftJob.msgId, rawContent: rawContent,
       stageInstr: buildReviewStageInstruction(stage: "draft", draftText: "", draftAuthor: draftJob.member.alias),
-      hopDepth: 0, autoCh: draftJob.autoCh
+      hopDepth: 0, autoCh: draftJob.autoCh, origin: draftJob.origin
     ) else {
       for rest in jobs.dropFirst() { updateMsg(groupId: groupId, msgId: rest.msgId, status: "error", error: .some("初稿失败，评审已跳过"), persist: true) }
       return
@@ -3293,18 +3434,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     let critInstr = buildReviewStageInstruction(stage: "critique", draftText: draftRes.reply, draftAuthor: draftRes.member.alias)
     var critiques: [(String, String)] = []
     for cj in critiqueJobs {
-      if let res = await runMemberTurnWithFailover(groupId: groupId, member: cj.member, msgId: cj.msgId, rawContent: rawContent, stageInstr: critInstr, hopDepth: 0, autoCh: cj.autoCh) {
+      if let res = await runMemberTurnWithFailover(groupId: groupId, member: cj.member, msgId: cj.msgId, rawContent: rawContent, stageInstr: critInstr, hopDepth: 0, autoCh: cj.autoCh, origin: .agent) {
         critiques.append((res.member.alias, res.reply))
       }
     }
     if hasSynth, let synthJob = jobs.last {
       let synthInstr = buildReviewStageInstruction(stage: "synthesis", draftText: draftRes.reply, draftAuthor: draftRes.member.alias, critiques: critiques)
-      _ = await runMemberTurnWithFailover(groupId: groupId, member: synthJob.member, msgId: synthJob.msgId, rawContent: rawContent, stageInstr: synthInstr, hopDepth: 0, autoCh: synthJob.autoCh)
+      _ = await runMemberTurnWithFailover(groupId: groupId, member: synthJob.member, msgId: synthJob.msgId, rawContent: rawContent, stageInstr: synthInstr, hopDepth: 0, autoCh: synthJob.autoCh, origin: .agent)
     }
   }
 
-  private func runA2aChain(groupId: String, member: EligibleMember, msgId: String, rawContent: String, hopDepth: Int, visited: [MemberKey], autoCh: String?) async {
-    guard let res = await runMemberTurnWithFailover(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: nil, hopDepth: hopDepth, autoCh: autoCh),
+  private func runA2aChain(groupId: String, member: EligibleMember, msgId: String, rawContent: String, hopDepth: Int, visited: [MemberKey], autoCh: String?, origin: CliTriggerOrigin) async {
+    guard let res = await runMemberTurnWithFailover(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: nil, hopDepth: hopDepth, autoCh: autoCh, origin: origin),
           let gIdx = store.groupChats.firstIndex(where: { $0.id == groupId }),
           hopDepth < store.groupChats[gIdx].maxRelayHops else { return }
     let eligible = eligibleMembers(for: store.groupChats[gIdx])
@@ -3320,12 +3461,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       ))
       persistAndEmit()
       let handoff = "前序成员「\(res.member.alias)」向你接力：\n---\n\(res.reply.prefix(3200))\n---\n原始问题：\(rawContent)"
-      await runA2aChain(groupId: groupId, member: nextM, msgId: nextMsgId, rawContent: handoff, hopDepth: hopDepth + 1, visited: visited + [nk], autoCh: nil)
+      await runA2aChain(groupId: groupId, member: nextM, msgId: nextMsgId, rawContent: handoff, hopDepth: hopDepth + 1, visited: visited + [nk], autoCh: nil, origin: .agent)
     }
   }
 
-  private func runMemberTurnWithFailover(groupId: String, member: EligibleMember, msgId: String, rawContent: String, stageInstr: String?, hopDepth: Int, autoCh: String?) async -> (member: EligibleMember, reply: String)? {
-    if let reply = await runSingleMemberTurn(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: stageInstr, hopDepth: hopDepth) {
+  private func runMemberTurnWithFailover(groupId: String, member: EligibleMember, msgId: String, rawContent: String, stageInstr: String?, hopDepth: Int, autoCh: String?, origin: CliTriggerOrigin) async -> (member: EligibleMember, reply: String)? {
+    if let reply = await runSingleMemberTurn(groupId: groupId, member: member, msgId: msgId, rawContent: rawContent, stageInstr: stageInstr, hopDepth: hopDepth, origin: origin) {
       stickyChannelAccount["\(groupId):\(member.key.kind)"] = member.key
       cooldownUntilMs.removeValue(forKey: member.key.keyId)
       return (member, reply)
@@ -3335,7 +3476,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     guard let nextM = try? pickAutoChannel(group: g, channel: ch, eligible: eligibleMembers(for: g), excluded: [member.key]) else { return nil }
     lastAssignedMs[nextM.key.keyId] = nowMs()
     updateMsg(groupId: groupId, msgId: msgId, status: "queued", content: "", error: .some(nil), sender: nextM.key, senderName: nextM.alias, persist: true)
-    if let reply2 = await runSingleMemberTurn(groupId: groupId, member: nextM, msgId: msgId, rawContent: rawContent, stageInstr: stageInstr, hopDepth: hopDepth) {
+    // Pengganti failover dipilih sistem, bukan pengguna: origin agent.
+    if let reply2 = await runSingleMemberTurn(groupId: groupId, member: nextM, msgId: msgId, rawContent: rawContent, stageInstr: stageInstr, hopDepth: hopDepth, origin: .agent) {
       stickyChannelAccount["\(groupId):\(nextM.key.kind)"] = nextM.key
       return (nextM, reply2)
     }
@@ -3374,7 +3516,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
   }
 
-  private func runSingleMemberTurn(groupId: String, member: EligibleMember, msgId: String, rawContent: String, stageInstr: String?, hopDepth: Int) async -> String? {
+  private func runSingleMemberTurn(groupId: String, member: EligibleMember, msgId: String, rawContent: String, stageInstr: String?, hopDepth: Int, origin: CliTriggerOrigin) async -> String? {
     guard let g = store.groupChats.first(where: { $0.id == groupId }) else { return nil }
     let busyKey = member.key.keyId
     retainGroupMember(busyKey)
@@ -3408,6 +3550,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
             Task { @MainActor in self?.updateMsg(groupId: groupId, msgId: msgId, status: "streaming", content: partial) }
           }
         } else {
+          // Satu-satunya choke point eksekusi CLI lokal di macOS.
+          let decision = await confirmCliExecution(groupId: groupId, member: member, agent: ext, rawContent: rawContent, origin: origin)
+          switch decision {
+          case .allowOnce, .trustGroupSession:
+            break
+          case .deny:
+            updateMsg(groupId: groupId, msgId: msgId, status: "error", error: .some("Eksekusi CLI lokal ditolak di desktop (\(origin.labelId)). Perintah tidak dijalankan."), persist: true)
+            return nil
+          case .timedOut:
+            updateMsg(groupId: groupId, msgId: msgId, status: "error", error: .some("Konfirmasi CLI lokal tidak dijawab dalam 5 menit sehingga ditolak otomatis (\(origin.labelId)). Perintah tidak dijalankan."), persist: true)
+            return nil
+          }
           reply = try await executeLocalCliTurn(agent: ext, fullPrompt: prompts.combinedWebPrompt) { [weak self] partial in
             Task { @MainActor in self?.updateMsg(groupId: groupId, msgId: msgId, status: "streaming", content: partial) }
           }
@@ -4571,7 +4725,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         guard let gid = params["groupId"] as? String else { return (false, nil, "缺少 groupId") }
         let text = ((params["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return (false, nil, "消息不能为空") }
-        _ = try await sendGroupMessage(groupId: gid, content: text, targetMembers: nil, autoChannels: nil)
+        _ = try await sendGroupMessage(groupId: gid, content: text, targetMembers: nil, autoChannels: nil, source: .relay)
         return (true, ["ok": true], nil)
 
       case "relay.mobileMirror":

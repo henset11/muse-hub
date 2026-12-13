@@ -74,6 +74,9 @@ func parseAtMentions(_ content: String, eligible: [EligibleMember]) -> (mentionA
     let after = String(chars[(i + 1)...])
     let lowerAfter = after.lowercased()
     if after.hasPrefix("全体成员") || after.hasPrefix("全体") || after.hasPrefix("所有人") ||
+      (lowerAfter.hasPrefix("semua anggota") && !isAlnum(after.dropFirst(13).first)) ||
+      (lowerAfter.hasPrefix("semuanya") && !isAlnum(after.dropFirst(8).first)) ||
+      (lowerAfter.hasPrefix("semua") && !isAlnum(after.dropFirst(5).first)) ||
       (lowerAfter.hasPrefix("all") && !isAlnum(after.dropFirst(3).first)) {
       mentionAll = true
       i += 1
@@ -103,7 +106,7 @@ func parseAtMentions(_ content: String, eligible: [EligibleMember]) -> (mentionA
 }
 
 func stripRoutingMentions(_ content: String, eligible: [EligibleMember]) -> String {
-  let aliases = (eligible.map(\.alias) + ["全体成员", "全体", "所有人", "all", "muse", "api", "cli"]).sorted { $0.count > $1.count }
+  let aliases = (eligible.map(\.alias) + ["全体成员", "全体", "所有人", "semua anggota", "semuanya", "semua", "all", "muse", "api", "cli"]).sorted { $0.count > $1.count }
   let chars = Array(content)
   var out = ""
   var i = 0

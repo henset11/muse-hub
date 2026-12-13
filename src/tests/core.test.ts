@@ -18,7 +18,11 @@ import {
 import {
   buildGroupMemberPrompt,
   buildReviewStageInstruction,
+  cliConfirmationRequired,
+  cliTrustKey,
+  isExplicitCliTarget,
   parseAtMentions,
+  resolveCliTriggerOrigin,
   selectAutoChannelAccount,
   stripRoutingMentions,
   summarizeLatestRoundForContext,
@@ -324,5 +328,65 @@ describe("Encrypted backup, legacy extension import, site adapters & external tr
     const resolved = resolveAdapterForHost(overrides, "muse.ai");
     assert.equal(resolved.name, "Muse Custom");
     assert.deepEqual(resolved.composerSelectors, ["#my-box"]);
+  });
+});
+
+describe("Gerbang konfirmasi CLI lokal grup", () => {
+  const cliMember = { kind: "cli" as const, id: "c1" };
+  const base = {
+    member: cliMember,
+    mentionAll: false,
+    mentionedKeys: [] as Array<{ kind: "muse" | "api" | "cli"; id: string }>,
+    targetMembers: [] as Array<{ kind: "muse" | "api" | "cli"; id: string }>,
+    mentionedChannels: [] as Array<"muse" | "api" | "cli">,
+    autoChannels: [] as Array<"muse" | "api" | "cli">,
+  };
+
+  it("membedakan target eksplisit desktop dari ikut-default implisit", () => {
+    // Tanpa mention/target: CLI hanya ikut default semua anggota.
+    assert.equal(isExplicitCliTarget(base), false);
+    // @NamaCLI, chip target, @cli, chip saluran CLI, dan @semua/@all eksplisit.
+    assert.equal(isExplicitCliTarget({ ...base, mentionedKeys: [cliMember] }), true);
+    assert.equal(isExplicitCliTarget({ ...base, targetMembers: [cliMember] }), true);
+    assert.equal(isExplicitCliTarget({ ...base, mentionedChannels: ["cli"] }), true);
+    assert.equal(isExplicitCliTarget({ ...base, autoChannels: ["cli"] }), true);
+    assert.equal(isExplicitCliTarget({ ...base, mentionAll: true }), true);
+    // Menyebut anggota/saluran lain tidak membuat CLI eksplisit.
+    assert.equal(
+      isExplicitCliTarget({ ...base, mentionedKeys: [{ kind: "muse", id: "m1" }], mentionedChannels: ["muse"] }),
+      false
+    );
+  });
+
+  it("memetakan origin: relay/agent selalu wajib konfirmasi walau disebut eksplisit", () => {
+    assert.equal(resolveCliTriggerOrigin({ source: "desktop", explicitlyTargeted: true }), "desktop_explicit");
+    assert.equal(resolveCliTriggerOrigin({ source: "desktop", explicitlyTargeted: false }), "desktop_implicit");
+    assert.equal(resolveCliTriggerOrigin({ source: "relay", explicitlyTargeted: true }), "relay");
+    assert.equal(resolveCliTriggerOrigin({ source: "relay", explicitlyTargeted: false }), "relay");
+    assert.equal(resolveCliTriggerOrigin({ source: "agent", explicitlyTargeted: true }), "agent");
+  });
+
+  it("keputusan gerbang: eksplisit desktop jalan, lainnya konfirmasi kecuali dipercaya sesi ini", () => {
+    assert.equal(cliConfirmationRequired("desktop_explicit", false), false);
+    assert.equal(cliConfirmationRequired("desktop_implicit", false), true);
+    assert.equal(cliConfirmationRequired("relay", false), true);
+    assert.equal(cliConfirmationRequired("agent", false), true);
+    assert.equal(cliConfirmationRequired("desktop_implicit", true), false);
+    assert.equal(cliConfirmationRequired("relay", true), false);
+    assert.equal(cliConfirmationRequired("agent", true), false);
+  });
+
+  it("kunci percaya sesi terikat grup+agent+command/args/workdir persis", () => {
+    const key = cliTrustKey({ groupId: "g1", agentId: "c1", command: "codex", args: ["exec", "{prompt}"], workdir: "/tmp/proyek" });
+    assert.equal(
+      key,
+      cliTrustKey({ groupId: "g1", agentId: "c1", command: "codex", args: ["exec", "{prompt}"], workdir: "/tmp/proyek" })
+    );
+    assert.notEqual(key, cliTrustKey({ groupId: "g2", agentId: "c1", command: "codex", args: ["exec", "{prompt}"], workdir: "/tmp/proyek" }));
+    assert.notEqual(key, cliTrustKey({ groupId: "g1", agentId: "c2", command: "codex", args: ["exec", "{prompt}"], workdir: "/tmp/proyek" }));
+    assert.notEqual(key, cliTrustKey({ groupId: "g1", agentId: "c1", command: "claude", args: ["exec", "{prompt}"], workdir: "/tmp/proyek" }));
+    assert.notEqual(key, cliTrustKey({ groupId: "g1", agentId: "c1", command: "codex", args: ["exec", "--full-auto", "{prompt}"], workdir: "/tmp/proyek" }));
+    assert.notEqual(key, cliTrustKey({ groupId: "g1", agentId: "c1", command: "codex", args: ["exec", "{prompt}"], workdir: "/tmp/lain" }));
+    assert.notEqual(key, cliTrustKey({ groupId: "g1", agentId: "c1", command: "codex", args: ["exec", "{prompt}"], workdir: null }));
   });
 });

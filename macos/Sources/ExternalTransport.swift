@@ -194,8 +194,14 @@ func executeLocalCliTurn(
   try await withCheckedThrowingContinuation { cont in
     DispatchQueue.global(qos: .userInitiated).async {
       let proc = Process()
+      // Terima kedua gaya placeholder: {{prompt}} dan {prompt}.
       let usesPlaceholder = agent.args.contains(where: { $0.contains("{prompt}") })
-      let finalArgs = usesPlaceholder ? agent.args.map { $0.replacingOccurrences(of: "{prompt}", with: fullPrompt) } : agent.args
+      let finalArgs = usesPlaceholder
+        ? agent.args.map {
+            $0.replacingOccurrences(of: "{{prompt}}", with: fullPrompt)
+              .replacingOccurrences(of: "{prompt}", with: fullPrompt)
+          }
+        : agent.args
       proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
       proc.arguments = [agent.command] + finalArgs
       if let wd = agent.workdir, !wd.isEmpty {

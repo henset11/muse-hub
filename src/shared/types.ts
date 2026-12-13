@@ -384,6 +384,29 @@ export interface MuseStoreFile {
   settings: AppSettings;
 }
 
+/** Asal pemicu eksekusi CLI lokal dari chat grup (gerbang konfirmasi desktop). */
+export type CliTriggerOrigin =
+  | "desktop_explicit"
+  | "desktop_implicit"
+  | "relay"
+  | "agent";
+
+export type CliConfirmationDecision = "deny" | "allow_once" | "trust_group_session";
+
+/** Permintaan konfirmasi CLI yang sedang ditahan native, ditampilkan sebagai modal desktop. */
+export interface PendingCliConfirmation {
+  id: string;
+  groupId: string;
+  groupName: string;
+  agentName: string;
+  /** Perintah + args ringkas (placeholder prompt disamarkan), bukan prompt lengkap. */
+  commandSummary: string;
+  /** Cuplikan tugas/prompt yang akan dikirim ke CLI. */
+  taskSnippet: string;
+  origin: CliTriggerOrigin;
+  createdAtMs: number;
+}
+
 export interface ManagerSnapshot {
   platform: string;
   appVersion: string;
@@ -410,4 +433,5 @@ export interface ManagerSnapshot {
   updateState?: UpdateState;
   downloads?: DownloadItemRecord[];
   relayState?: RelayState;
+  pendingCliConfirmations?: PendingCliConfirmation[];
 }

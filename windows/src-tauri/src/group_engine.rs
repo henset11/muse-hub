@@ -97,9 +97,30 @@ pub fn evaluate_account_quota(acc: &MuseAccountRecord) -> AccountQuotaEval {
   }
 }
 
+fn contains_channel_mention(lower: &str, label: &str) -> bool {
+  // "@cli" harus berdiri sendiri: "@claude"/"@apiary" bukan mention saluran.
+  let needle = format!("@{label}");
+  let mut start = 0;
+  while let Some(pos) = lower[start..].find(&needle) {
+    let at = start + pos;
+    let next = lower[at + needle.len()..].chars().next();
+    if !next.is_some_and(|c| c.is_ascii_alphanumeric()) {
+      return true;
+    }
+    start = at + needle.len();
+  }
+  false
+}
+
 pub fn parse_at_mentions(text: &str, eligible: &[EligibleMember]) -> ParsedMentions {
   let lower = text.to_lowercase();
-  if lower.contains("@all") || lower.contains("@semua") || text.contains("@全体") || text.contains("@所有人") {
+  if contains_channel_mention(&lower, "all")
+    || contains_channel_mention(&lower, "semua")
+    || lower.contains("@semua anggota")
+    || lower.contains("@semuanya")
+    || text.contains("@全体")
+    || text.contains("@所有人")
+  {
     return ParsedMentions {
       keys: vec![],
       channels: vec![],
@@ -108,8 +129,10 @@ pub fn parse_at_mentions(text: &str, eligible: &[EligibleMember]) -> ParsedMenti
   }
   let mut keys = Vec::new();
   let mut channels = Vec::new();
-  if lower.contains("@muse") {
-    channels.push("muse".to_string());
+  for ch in ["muse", "api", "cli"] {
+    if contains_channel_mention(&lower, ch) {
+      channels.push(ch.to_string());
+    }
   }
   for m in eligible {
     let needle = format!("@{}", m.alias.to_lowercase());
@@ -360,8 +383,12 @@ where
   let mut args: Vec<String> = Vec::new();
   let mut substituted = false;
   for a in &agent.args {
+    // Terima kedua gaya placeholder: {{prompt}} dan {prompt} (gaya macOS/Codex).
     if a.contains("{{prompt}}") {
       args.push(a.replace("{{prompt}}", full_prompt));
+      substituted = true;
+    } else if a.contains("{prompt}") {
+      args.push(a.replace("{prompt}", full_prompt));
       substituted = true;
     } else {
       args.push(a.clone());

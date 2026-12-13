@@ -610,6 +610,20 @@ struct MuseStoreFile: Codable {
   }
 }
 
+/// Permintaan konfirmasi eksekusi CLI lokal yang ditahan gerbang desktop.
+/// Hanya hidup di memori selama sesi berjalan; tidak pernah disimpan ke store.
+struct PendingCliConfirmation: Codable {
+  var id: String
+  var groupId: String
+  var groupName: String
+  var agentName: String
+  var commandSummary: String
+  var taskSnippet: String
+  /// desktop_explicit | desktop_implicit | relay | agent
+  var origin: String
+  var createdAtMs: Int64
+}
+
 struct ManagerSnapshot: Codable {
   var platform: String
   var appVersion: String
@@ -636,6 +650,7 @@ struct ManagerSnapshot: Codable {
   var updateState: UpdateState
   var downloads: [DownloadItemRecord]
   var relayState: RelayState
+  var pendingCliConfirmations: [PendingCliConfirmation] = []
 }
 
 func defaultQuickPrompts() -> [QuickPromptRecord] {

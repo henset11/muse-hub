@@ -2175,6 +2175,37 @@ button {
   gap: 8px;
 }
 
+.cli-confirm-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.cli-confirm-rows > div {
+  display: flex;
+  gap: 10px;
+}
+.cli-confirm-rows span {
+  min-width: 92px;
+  color: var(--text-sub);
+}
+.cli-confirm-code,
+.cli-confirm-snippet {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-subtle);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.cli-confirm-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .member-check-list {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,7 @@
 import type {
   AppSection,
   AppSettings,
+  CliConfirmationDecision,
   ExternalAgentKind,
   GroupMemberRole,
   GroupSharedSkill,
@@ -105,6 +106,10 @@ export interface MuseDesktopApi {
     autoChannels?: MemberKind[];
   }) => Promise<ManagerSnapshot>;
   retryGroupMessage: (groupId: string, messageId: string) => Promise<ManagerSnapshot>;
+  respondCliConfirmation: (payload: {
+    id: string;
+    decision: CliConfirmationDecision;
+  }) => Promise<ManagerSnapshot>;
 
   upsertExternalAgent: (payload: {
     id?: string;
@@ -275,6 +280,7 @@ export function createNativeMuseApi(): MuseDesktopApi {
       invoke("startGroupNewTopic", groupId, keepSharedContext),
     sendGroupMessage: (payload) => invoke("sendGroupMessage", payload),
     retryGroupMessage: (groupId, messageId) => invoke("retryGroupMessage", groupId, messageId),
+    respondCliConfirmation: (payload) => invoke("respondCliConfirmation", payload),
 
     upsertExternalAgent: (payload) => invoke("upsertExternalAgent", payload),
     deleteExternalAgent: (id) => invoke("deleteExternalAgent", id),

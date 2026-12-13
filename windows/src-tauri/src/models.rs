@@ -608,6 +608,22 @@ fn default_store_ver() -> i32 {
   3
 }
 
+/// Permintaan konfirmasi eksekusi CLI lokal yang ditahan gerbang desktop.
+/// Hanya hidup di memori selama sesi berjalan; tidak pernah disimpan ke store.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingCliConfirmation {
+  pub id: String,
+  pub group_id: String,
+  pub group_name: String,
+  pub agent_name: String,
+  pub command_summary: String,
+  pub task_snippet: String,
+  /// desktop_explicit | desktop_implicit | relay | agent
+  pub origin: String,
+  pub created_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagerSnapshot {
@@ -636,6 +652,8 @@ pub struct ManagerSnapshot {
   pub update_state: UpdateState,
   pub downloads: Vec<DownloadItemRecord>,
   pub relay_state: RelayState,
+  #[serde(default)]
+  pub pending_cli_confirmations: Vec<PendingCliConfirmation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

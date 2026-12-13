@@ -3,6 +3,7 @@ import { formatRemainingExpiry } from "../shared/quota";
 import { BUILTIN_SKILL_PRESETS, SAMPLE_CUSTOM_PLUGIN_MANIFEST } from "../shared/skills-plugins";
 import type {
   AppSection,
+  CliConfirmationDecision,
   DownloadItemRecord,
   ExternalAgentKind,
   GroupChatRecord,
@@ -248,6 +249,10 @@ type ModalState =
       intervalMins: number;
     }
   | {
+      kind: "cli_confirm";
+      confirmationId: string;
+    }
+  | {
       kind: "update";
     }
   | {
@@ -436,6 +441,27 @@ function maybeAutoPromptUpdate(snap: ManagerSnapshot | null): void {
   if (autoPromptedUpdateVer === ver || getDismissedUpdateVersion() === ver) return;
   autoPromptedUpdateVer = ver;
   void openModal({ kind: "update" });
+}
+
+// Modal konfirmasi CLI digerakkan snapshot native (pendingCliConfirmations).
+// Tidak merebut modal lain yang sedang dibuka pengguna; antrean muncul
+// setelah modal itu ditutup (lihat closeCurrentModal) atau pada snapshot
+// berikutnya. Timeout native 5 menit = tolak, jadi menunggu itu fail-closed.
+function syncCliConfirmationModal(snap: ManagerSnapshot | null): void {
+  const pending = snap?.pendingCliConfirmations ?? [];
+  if (modal?.kind === "cli_confirm") {
+    if (pending.some((p) => p.id === (modal as { confirmationId: string }).confirmationId)) return;
+    if (pending.length > 0) {
+      modal = { kind: "cli_confirm", confirmationId: pending[0].id };
+      render();
+    } else {
+      void openModal(null);
+    }
+    return;
+  }
+  if (modal === null && pending.length > 0) {
+    void openModal({ kind: "cli_confirm", confirmationId: pending[0].id });
+  }
 }
 
 function esc(s: unknown): string {
@@ -1931,6 +1957,67 @@ function renderModal(): string {
   if (!modal || !snapshot) return "";
 
   const modalBoxCls = modalNeedsAnim ? "modal-box animate-in" : "modal-box";
+
+  if (modal.kind === "cli_confirm") {
+    const pending = snapshot.pendingCliConfirmations ?? [];
+    const req = pending.find((p) => p.id === (modal as { confirmationId: string }).confirmationId);
+    if (!req) return "";
+    const originLabel =
+      req.origin === "relay"
+        ? bi("Pesan dari HP lewat relay", "Message from your phone via relay")
+        : req.origin === "agent"
+          ? bi(
+              "Dipicu agent/tahap lanjutan (review, estafet A2A, atau pengganti failover)",
+              "Triggered by an agent/later stage (review, A2A relay, or failover replacement)"
+            )
+          : bi(
+              "Pesan desktop tanpa menyebut CLI ini secara khusus (CLI ikut sebagai anggota grup)",
+              "Desktop message that did not specifically mention this CLI (it joined as a group member)"
+            );
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="${modalBoxCls}" style="max-width:560px" role="alertdialog" aria-modal="true" aria-label="${esc(bi("Konfirmasi menjalankan CLI lokal", "Confirm running local CLI"))}">
+          <div class="modal-head">
+            <span>${esc(bi("Konfirmasi menjalankan CLI lokal", "Confirm running local CLI"))}</span>
+            <button class="icon-op" id="btn-close-modal" title="${esc(bi("Tolak", "Deny"))}">${ICO.close}</button>
+          </div>
+          <div class="modal-body" style="gap:12px">
+            <div class="hint-text">${esc(
+              bi(
+                "CLI lokal menjalankan perintah langsung di komputer ini. Periksa dulu sebelum mengizinkan.",
+                "A local CLI runs commands directly on this computer. Review before allowing."
+              )
+            )}</div>
+            <div class="cli-confirm-rows">
+              <div><span>${esc(bi("Asal pemicu", "Trigger"))}</span><strong>${esc(originLabel)}</strong></div>
+              <div><span>${esc(bi("Grup", "Group"))}</span><strong>${esc(req.groupName)}</strong></div>
+              <div><span>${esc(bi("Agent CLI", "CLI agent"))}</span><strong>${esc(req.agentName)}</strong></div>
+            </div>
+            <div class="field" style="margin:0">
+              <label>${esc(bi("Perintah", "Command"))}</label>
+              <div class="cli-confirm-code">${esc(req.commandSummary)}</div>
+            </div>
+            <div class="field" style="margin:0">
+              <label>${esc(bi("Cuplikan tugas", "Task snippet"))}</label>
+              <div class="cli-confirm-snippet">${esc(req.taskSnippet)}</div>
+            </div>
+            <div class="hint-text">${esc(
+              bi(
+                "“Percaya grup ini sesi ini” melewati konfirmasi berikutnya hanya untuk grup + agent + perintah/args/folder kerja yang sama, sampai aplikasi ditutup. Tidak dijawab dalam 5 menit = ditolak otomatis.",
+                "“Trust this group for this session” skips later confirmations only for the same group + agent + command/args/working folder, until the app is closed. No answer within 5 minutes = automatically denied."
+              )
+            )}</div>
+            ${pending.length > 1 ? `<div class="hint-text">${esc(bi(`Antrean konfirmasi: ${pending.length} menunggu.`, `Confirmation queue: ${pending.length} waiting.`))}</div>` : ""}
+          </div>
+          <div class="modal-foot" style="flex-wrap:wrap">
+            <button class="btn" data-cli-decision="deny">${esc(bi("Tolak", "Deny"))}</button>
+            <button class="btn" data-cli-decision="trust_group_session">${esc(bi("Percaya grup ini sesi ini", "Trust this group this session"))}</button>
+            <button class="btn primary" data-cli-decision="allow_once">${esc(bi("Izinkan sekali", "Allow once"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   if (modal.kind === "relay") {
     const rm = modal;
@@ -3960,11 +4047,37 @@ function bindEvents(): void {
   });
 
   const closeCurrentModal = () => {
+    if (modal?.kind === "cli_confirm") {
+      // Menutup modal konfirmasi (X / klik backdrop) berarti menolak.
+      const cid = modal.confirmationId;
+      void (async () => {
+        await runAction(() => api.respondCliConfirmation({ id: cid, decision: "deny" }));
+        if (modal?.kind === "cli_confirm" && modal.confirmationId === cid) {
+          await openModal(null);
+          syncCliConfirmationModal(snapshot);
+        }
+      })();
+      return;
+    }
     if (modal?.kind === "update" && snapshot?.updateState?.hasUpdate && snapshot.updateState.latestVersion) {
       rememberDismissedUpdateVersion(snapshot.updateState.latestVersion);
     }
-    void openModal(null);
+    void (async () => {
+      await openModal(null);
+      syncCliConfirmationModal(snapshot);
+    })();
   };
+  document.querySelectorAll<HTMLElement>("[data-cli-decision]").forEach((el) => {
+    el.onclick = () => {
+      if (modal?.kind !== "cli_confirm") return;
+      const cid = modal.confirmationId;
+      const decision = el.dataset.cliDecision as CliConfirmationDecision;
+      void (async () => {
+        const snap = await runAction(() => api.respondCliConfirmation({ id: cid, decision }));
+        if (snap) syncCliConfirmationModal(snap);
+      })();
+    };
+  });
   document.getElementById("btn-close-modal")?.addEventListener("click", closeCurrentModal);
   document.getElementById("btn-cancel-modal")?.addEventListener("click", closeCurrentModal);
   document.getElementById("modal-backdrop")?.addEventListener("click", (e) => {
@@ -4562,15 +4675,21 @@ async function init(): Promise<void> {
     document.documentElement.dataset.platform = next.platform || "darwin";
     if (patchUpdateProgressInPlace(next) || patchDownloadProgressInPlace(next)) {
       snapshot = next;
+      // Gerbang CLI tidak boleh tertelan patch progres unduhan/update.
+      if ((next.pendingCliConfirmations?.length ?? 0) > 0 || modal?.kind === "cli_confirm") {
+        syncCliConfirmationModal(next);
+      }
       return;
     }
     snapshot = next;
     render();
+    syncCliConfirmationModal(next);
     maybeAutoPromptUpdate(next);
   });
   snapshot = await api.getSnapshot();
   document.documentElement.dataset.platform = snapshot.platform || "darwin";
   render();
+  syncCliConfirmationModal(snapshot);
   maybeAutoPromptUpdate(snapshot);
 }
 

@@ -32,6 +32,8 @@ Perbaikan keamanan hasil audit kode (commit sumber di atas):
 9. Workflow rilis Windows mengunggah file `.sha256` bersama installer (sebelumnya dibuat tapi tidak diunggah).
 10. **Updater memverifikasi SHA-256 sebelum memasang** (Windows dan macOS): aset `<nama paket>.sha256` wajib ada di rilis dan hash paket unduhan wajib cocok, kalau tidak pembaruan otomatis dibatalkan dan berkas unduhan dihapus (fail-closed, tanpa coba-ulang otomatis saat hash tidak cocok). Di macOS verifikasi lulus dulu sebelum ekstraksi dan sebelum atribut quarantine dihapus. Checksum bukan tanda tangan digital — lihat SECURITY.md.
 
+11. **Gerbang konfirmasi CLI grup** (Windows + macOS): CLI lokal dari chat grup hanya jalan tanpa tanya bila diminta eksplisit dari desktop (`@NamaCLI`/`@cli`/`@semua`/`@all`, chip target/saluran CLI, atau retry desktop). Pemicu implisit (tanpa mention/target), dari HP lewat relay, atau dari agent/tahap lanjutan (review kritik/sintesis, estafet A2A, pengganti failover) wajib disetujui di modal desktop (Tolak / Izinkan sekali / Percaya grup ini sesi ini); timeout 5 menit = tolak. Kepercayaan sesi terikat grup+agent+command/args/folder kerja dan hilang saat aplikasi ditutup. Lihat SECURITY.md.
+
 Auto-approve persetujuan Muse tetap **mati secara default** — jangan diaktifkan (lihat SECURITY.md).
 
 ## Cara build
