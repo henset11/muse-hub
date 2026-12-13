@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 private let GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/henset11/muse-hub/releases/latest"
@@ -55,6 +56,82 @@ private func curlFetchData(url: String, headers: [String: String], timeoutSec: I
     throw AppError(errTxt.isEmpty ? "curl 请求失败（退出码 \(proc.terminationStatus)）" : errTxt)
   }
   return data
+}
+
+/// Mengurai isi berkas `.sha256` berformat sha256sum: `"<64 hex>  <nama berkas>"`.
+///
+/// Token pertama wajib 64 karakter heksadesimal. Bila token nama berkas ada,
+/// namanya wajib sama persis dengan `assetName` (penanda biner `*` dan awalan
+/// `./` dari sha256sum ditoleransi). Mengembalikan hash huruf kecil.
+func parseChecksumContent(_ content: String, assetName: String) throws -> String {
+  let tokens = content.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+  guard let hash = tokens.first else {
+    throw AppError("Berkas checksum SHA-256 kosong; pembaruan dibatalkan demi keamanan")
+  }
+  guard hash.count == 64, hash.allSatisfy({ $0.isHexDigit }) else {
+    throw AppError("Format checksum SHA-256 tidak valid (harus 64 karakter heksadesimal); pembaruan dibatalkan demi keamanan")
+  }
+  if tokens.count > 1 {
+    var name = tokens[1]
+    if name.hasPrefix("*") { name.removeFirst() }
+    if name.hasPrefix("./") { name.removeFirst(2) }
+    guard name == assetName else {
+      throw AppError("Checksum SHA-256 ditujukan untuk berkas lain (\(name)), bukan \(assetName); pembaruan dibatalkan demi keamanan")
+    }
+  }
+  return hash.lowercased()
+}
+
+/// Mengunduh dan mengurai berkas checksum pendamping aset rilis.
+/// Gagal dalam bentuk apa pun berarti pembaruan dibatalkan (fail-closed).
+private func fetchExpectedSha256(
+  checksumUrl: String,
+  assetName: String,
+  currentVersion: String
+) async throws -> String {
+  guard let url = URL(string: checksumUrl) else {
+    throw AppError("Alamat checksum SHA-256 tidak valid; pembaruan dibatalkan demi keamanan")
+  }
+  var data: Data?
+  let session = makeUpdaterSession(timeout: 15)
+  defer { session.invalidateAndCancel() }
+  var req = URLRequest(url: url, timeoutInterval: 15)
+  req.setValue("MuseSwitcher/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+  if let (body, resp) = try? await session.data(for: req),
+     (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0) {
+    data = body
+  }
+  if data == nil {
+    // Jalur cadangan yang sama seperti unduhan paket: curl HTTP/1.1.
+    data = try? await Task.detached(priority: .utility) {
+      try curlFetchData(
+        url: checksumUrl,
+        headers: ["User-Agent": "MuseSwitcher/\(currentVersion)"],
+        timeoutSec: 15
+      )
+    }.value
+  }
+  guard let body = data else {
+    throw AppError("Gagal mengunduh checksum SHA-256; pembaruan dibatalkan demi keamanan")
+  }
+  guard body.count <= 4096 else {
+    throw AppError("Berkas checksum SHA-256 terlalu besar dan tidak wajar; pembaruan dibatalkan demi keamanan")
+  }
+  guard let text = String(data: body, encoding: .utf8) else {
+    throw AppError("Berkas checksum SHA-256 bukan teks yang valid; pembaruan dibatalkan demi keamanan")
+  }
+  return try parseChecksumContent(text, assetName: assetName)
+}
+
+/// Menghitung SHA-256 berkas secara streaming (per potongan 1 MB).
+private func sha256Hex(ofFileAt fileUrl: URL) throws -> String {
+  let fh = try FileHandle(forReadingFrom: fileUrl)
+  defer { try? fh.close() }
+  var hasher = SHA256()
+  while let chunk = try fh.read(upToCount: 1_048_576), !chunk.isEmpty {
+    hasher.update(data: chunk)
+  }
+  return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
 func fetchLatestGithubRelease(currentVersion: String) async -> UpdateState {
@@ -132,6 +209,7 @@ func fetchLatestGithubRelease(currentVersion: String) async -> UpdateState {
     let publishedAt = obj["published_at"] as? String
 
     var downloadUrl: String? = nil
+    var checksumUrl: String? = nil
     var assetName: String? = nil
     var assetSize: Int64? = nil
 
@@ -153,6 +231,14 @@ func fetchLatestGithubRelease(currentVersion: String) async -> UpdateState {
         assetName = c["name"] as? String
         if let sz = c["size"] as? Int64 { assetSize = sz }
         else if let sz = c["size"] as? Int { assetSize = Int64(sz) }
+        if let name = assetName {
+          let checksumName = "\(name).sha256"
+          let companion = assets.first(where: { ($0["name"] as? String) == checksumName })
+            ?? assets.first(where: {
+              (($0["name"] as? String) ?? "").lowercased() == checksumName.lowercased()
+            })
+          checksumUrl = companion?["browser_download_url"] as? String
+        }
       }
     }
 
@@ -163,6 +249,7 @@ func fetchLatestGithubRelease(currentVersion: String) async -> UpdateState {
     state.releaseNotes = releaseNotes
     state.releaseUrl = releaseUrl
     state.downloadUrl = downloadUrl
+    state.checksumUrl = checksumUrl
     state.assetName = assetName
     state.assetSize = assetSize
     state.publishedAt = publishedAt
@@ -282,6 +369,8 @@ private func downloadViaCurlFallback(
 
 func downloadAndPrepareAutoUpdate(
   downloadUrl: String,
+  assetName: String?,
+  checksumUrl: String?,
   expectedSize: Int64?,
   currentVersion: String,
   onProgress: @escaping @Sendable (String, Double, String) -> Void
@@ -292,6 +381,20 @@ func downloadAndPrepareAutoUpdate(
   guard downloadUrl.lowercased().hasSuffix(".zip") else {
     throw AppError("当前 Release 仅提供非 ZIP 安装包，请点击「前往 GitHub 下载」手动安装")
   }
+  // Fail-closed: tanpa aset checksum pendamping, paket tidak pernah diunduh,
+  // diekstrak, apalagi atribut quarantine-nya dihapus.
+  guard let assetName, !assetName.isEmpty else {
+    throw AppError("Nama berkas paket pembaruan tidak diketahui sehingga checksum tidak dapat diverifikasi; pembaruan dibatalkan demi keamanan")
+  }
+  guard let checksumUrl, !checksumUrl.isEmpty else {
+    throw AppError("Rilis ini tidak menyertakan berkas checksum SHA-256 untuk paket macOS; pembaruan otomatis dibatalkan demi keamanan. Unduh manual dari GitHub bila tetap ingin memperbarui")
+  }
+  onProgress("downloading", 0.03, "Mengunduh checksum SHA-256 paket pembaruan…")
+  let expectedSha256 = try await fetchExpectedSha256(
+    checksumUrl: checksumUrl,
+    assetName: assetName,
+    currentVersion: currentVersion
+  )
 
   let workDir = FileManager.default.temporaryDirectory
     .appendingPathComponent("muse-switcher-update-\(UUID().uuidString.prefix(8))", isDirectory: true)
@@ -352,7 +455,22 @@ func downloadAndPrepareAutoUpdate(
     }
   }
 
-  onProgress("installing", 0.86, "正在解压更新包…")
+  // Verifikasi wajib lulus sebelum ekstraksi (ditto) dan sebelum penghapusan
+  // atribut quarantine di bawah. Ketidakcocokan tidak dicoba ulang otomatis.
+  onProgress("installing", 0.84, "Memverifikasi checksum SHA-256 paket pembaruan…")
+  let actualSha256: String
+  do {
+    actualSha256 = try sha256Hex(ofFileAt: zipFile)
+  } catch {
+    try? FileManager.default.removeItem(at: workDir)
+    throw AppError("Gagal menghitung checksum SHA-256 paket pembaruan; pembaruan dibatalkan demi keamanan")
+  }
+  guard actualSha256 == expectedSha256 else {
+    try? FileManager.default.removeItem(at: workDir)
+    throw AppError("Checksum SHA-256 paket pembaruan tidak cocok dengan yang diterbitkan di rilis; berkas unduhan dihapus dan pembaruan dibatalkan demi keamanan")
+  }
+
+  onProgress("installing", 0.86, "Checksum cocok, sedang mengekstrak paket pembaruan…")
   let ditto = Process()
   ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
   ditto.arguments = ["-xk", zipFile.path, extractDir.path]

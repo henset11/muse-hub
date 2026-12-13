@@ -2396,7 +2396,7 @@ impl AppManager {
       }
 
       "installUpdate" => {
-        let (dl_url, exp_size) = {
+        let (dl_url, asset_name, checksum_url, exp_size) = {
           let mut st = self.inner.lock().await;
           let url = st
             .update_state
@@ -2404,28 +2404,36 @@ impl AppManager {
             .clone()
             .filter(|u| !u.is_empty())
             .ok_or("Release saat ini belum menyertakan installer Windows, klik \"Buka GitHub\" untuk mengunduh manual")?;
+          let asset_name = st.update_state.asset_name.clone();
+          let checksum_url = st.update_state.checksum_url.clone();
           let sz = st.update_state.asset_size;
           st.update_state.status = "downloading".into();
           st.update_state.progress = 0.05;
           st.update_state.message = Some("Mengunduh installer Windows…".into());
-          (url, sz)
+          (url, asset_name, checksum_url, sz)
         };
         self.emit_snapshot(app).await;
         let mgr_prog = Arc::clone(self);
         let app_prog = app.clone();
-        let res = download_and_launch_windows_installer(&dl_url, exp_size, move |prog, msg| {
-          let m = Arc::clone(&mgr_prog);
-          let a = app_prog.clone();
-          tauri::async_runtime::spawn(async move {
-            {
-              let mut st = m.inner.lock().await;
-              st.update_state.status = if prog >= 1.0 { "installing".into() } else { "downloading".into() };
-              st.update_state.progress = prog;
-              st.update_state.message = Some(msg);
-            }
-            m.emit_snapshot(&a).await;
-          });
-        })
+        let res = download_and_launch_windows_installer(
+          &dl_url,
+          asset_name.as_deref(),
+          checksum_url.as_deref(),
+          exp_size,
+          move |prog, msg| {
+            let m = Arc::clone(&mgr_prog);
+            let a = app_prog.clone();
+            tauri::async_runtime::spawn(async move {
+              {
+                let mut st = m.inner.lock().await;
+                st.update_state.status = if prog >= 1.0 { "installing".into() } else { "downloading".into() };
+                st.update_state.progress = prog;
+                st.update_state.message = Some(msg);
+              }
+              m.emit_snapshot(&a).await;
+            });
+          },
+        )
         .await;
         match res {
           Ok(_) => {

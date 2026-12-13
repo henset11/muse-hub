@@ -86,4 +86,9 @@ MOUNT_DIR=""
 
 rm -f "$OUT_DMG"
 hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$OUT_DMG" >/dev/null
+# Checksum pendamping (format sama dengan zip/installer) agar unduhan manual
+# DMG bisa diverifikasi; unggah bersama DMG ke Release.
+DMG_HASH="$(shasum -a 256 "$OUT_DMG" | awk '{print $1}')"
+printf '%s  %s' "$DMG_HASH" "$(basename "$OUT_DMG")" > "$OUT_DMG.sha256"
 echo "Built branded DMG: $OUT_DMG ($(du -sh "$OUT_DMG" | awk '{print $1}'))"
+echo "SHA256: $DMG_HASH (berkas pendamping: $OUT_DMG.sha256)"

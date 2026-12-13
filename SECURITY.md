@@ -15,22 +15,25 @@ Muse Hub adalah fork dari Muse Switcher (MIT) yang diaudit secara statis pada co
 
 Lihat daftar "Perubahan dari upstream" di README: cek update otomatis mati default, updater/PWA menunjuk repo ini, passphrase backup baru minimum 12 karakter, WebDAV Windows dan Base URL API menolak HTTP publik, peringatan impor backup/plugin/cookie, dan peringatan relay LAN.
 
+**Verifikasi checksum update (fail-closed).** Updater Windows dan macOS kini mewajibkan aset pendamping `<nama paket>.sha256` (format sha256sum `"<64 hex>  <nama berkas>"`) di rilis GitHub yang sama. Hash SHA-256 paket yang diunduh dihitung dan dibandingkan sebelum installer dijalankan (Windows) atau sebelum paket diekstrak (macOS). Bila berkas checksum tidak ada, tidak valid, ditujukan untuk berkas lain, atau hash tidak cocok, pembaruan otomatis dibatalkan, berkas unduhan dihapus, dan ketidakcocokan tidak dicoba ulang otomatis. Di macOS atribut quarantine hanya dihapus setelah verifikasi lulus (pada aplikasi hasil ekstraksi dan pada helper penukar versi).
+
+Catatan: checksum **bukan tanda tangan digital**. Ia membuktikan paket unduhan sama persis dengan yang diterbitkan di rilis (melindungi dari unduhan rusak/dialihkan), tetapi siapa pun yang menguasai repo rilis bisa menerbitkan paket dan checksum yang cocok sekaligus. Kepercayaan pada keamanan akun/repo rilis tetap diperlukan; tanda tangan tepercaya + notarisasi tetap TODO di bawah.
+
 ## Risiko yang masih ada (TODO pengerasan)
 
-1. **Updater tanpa verifikasi tanda tangan/checksum.** Instalasi update tetap butuh klik pengguna, tetapi kepercayaan penuh pada keamanan repo rilis. Di macOS updater juga menghapus atribut quarantine. TODO: verifikasi SHA-256 dari aset rilis sebelum memasang; jangan hapus quarantine.
-2. **Build tidak ditandatangani tepercaya** (macOS ad-hoc tanpa notarisasi, Windows tanpa code signing). Gatekeeper/SmartScreen akan memperingatkan. TODO: signing + notarisasi.
-3. **Rahasia plaintext** di satu file JSON penyimpanan (API key, password WebDAV, token + kunci relay, kredensial proxy), tanpa Keychain/DPAPI. TODO: pindahkan ke Keychain (macOS) / DPAPI (Windows), permission file 0600.
-4. **Relay LAN plaintext (HTTP).** Token pairing dan isi chat bisa disadap di LAN yang sama; pemegang pairing bisa membaca riwayat semua akun, mengirim chat atas nama akun mana pun, dan menyetujui aksi Muse dari jauh. Hanya pakai di jaringan tepercaya/Tailscale.
-5. **Worker relay tanpa autentikasi host dan tanpa anti-replay.** Tahu `roomId` saja cukup untuk menendang host (DoS) dan me-replay frame. Deploy Worker sendiri, jangan bagikan QR/link pairing, reset secret bila HP hilang.
-6. **Auto-approve rapuh bila diaktifkan** dan meniadakan gerbang persetujuan manusia. Jangan aktifkan.
-7. **Impor backup/plugin/cookie = kepercayaan penuh**, termasuk konfigurasi perintah CLI. Perlakukan file tersebut sebagai program, bukan data. Jangan impor dari orang lain.
-8. **Pesan grup bisa memicu CLI lokal** (Claude Code/Codex) tanpa konfirmasi, termasuk dari HP ter-pairing dan balasan Muse lain (jalur prompt-injection). Pisahkan grup berisi CLI dari grup biasa.
-9. **Klien tidak resmi**: mengotomatiskan muse.ai berisiko terhadap ketentuan layanan Meta, di luar audit kode ini.
+1. **Build tidak ditandatangani tepercaya** (macOS ad-hoc tanpa notarisasi, Windows tanpa code signing). Gatekeeper/SmartScreen akan memperingatkan. TODO: signing + notarisasi.
+2. **Rahasia plaintext** di satu file JSON penyimpanan (API key, password WebDAV, token + kunci relay, kredensial proxy), tanpa Keychain/DPAPI. TODO: pindahkan ke Keychain (macOS) / DPAPI (Windows), permission file 0600.
+3. **Relay LAN plaintext (HTTP).** Token pairing dan isi chat bisa disadap di LAN yang sama; pemegang pairing bisa membaca riwayat semua akun, mengirim chat atas nama akun mana pun, dan menyetujui aksi Muse dari jauh. Hanya pakai di jaringan tepercaya/Tailscale.
+4. **Worker relay tanpa autentikasi host dan tanpa anti-replay.** Tahu `roomId` saja cukup untuk menendang host (DoS) dan me-replay frame. Deploy Worker sendiri, jangan bagikan QR/link pairing, reset secret bila HP hilang.
+5. **Auto-approve rapuh bila diaktifkan** dan meniadakan gerbang persetujuan manusia. Jangan aktifkan.
+6. **Impor backup/plugin/cookie = kepercayaan penuh**, termasuk konfigurasi perintah CLI. Perlakukan file tersebut sebagai program, bukan data. Jangan impor dari orang lain.
+7. **Pesan grup bisa memicu CLI lokal** (Claude Code/Codex) tanpa konfirmasi, termasuk dari HP ter-pairing dan balasan Muse lain (jalur prompt-injection). Pisahkan grup berisi CLI dari grup biasa.
+8. **Klien tidak resmi**: mengotomatiskan muse.ai berisiko terhadap ketentuan layanan Meta, di luar audit kode ini.
 
 ## Rekomendasi pemakaian
 
 1. Build sendiri dari sumber; installer rilis berarti percaya penuh pada binary pembuatnya.
-2. Biarkan cek update otomatis mati; update manual setelah membaca changelog, dan periksa SHA-256 installer Windows.
+2. Biarkan cek update otomatis mati; update manual setelah membaca changelog. Updater otomatis sudah memverifikasi SHA-256 secara fail-closed, tetapi untuk unduhan manual tetap periksa SHA-256 paket terhadap berkas `.sha256` pendampingnya di rilis.
 3. Jangan aktifkan auto-approve.
 4. Jangan impor backup/plugin/cookie dari orang lain; passphrase backup buat panjang.
 5. Relay biarkan mati bila tidak perlu; bila perlu, LAN tepercaya/Tailscale saja atau Worker deploy sendiri.

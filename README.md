@@ -30,6 +30,7 @@ Perbaikan keamanan hasil audit kode (commit sumber di atas):
 7. **Peringatan relay LAN** di UI: jalur LAN memakai HTTP tanpa enkripsi, hanya aman di jaringan tepercaya/Tailscale.
 8. Rebrand nama tampilan menjadi **Muse Hub** (judul jendela, menu, nama aplikasi, installer). Identifier bundle (`com.lucaisgrowing.muse-switcher`), format backup, dan nama file penyimpanan sengaja **tidak** diubah agar data/sesi yang sudah ada tetap kompatibel.
 9. Workflow rilis Windows mengunggah file `.sha256` bersama installer (sebelumnya dibuat tapi tidak diunggah).
+10. **Updater memverifikasi SHA-256 sebelum memasang** (Windows dan macOS): aset `<nama paket>.sha256` wajib ada di rilis dan hash paket unduhan wajib cocok, kalau tidak pembaruan otomatis dibatalkan dan berkas unduhan dihapus (fail-closed, tanpa coba-ulang otomatis saat hash tidak cocok). Di macOS verifikasi lulus dulu sebelum ekstraksi dan sebelum atribut quarantine dihapus. Checksum bukan tanda tangan digital — lihat SECURITY.md.
 
 Auto-approve persetujuan Muse tetap **mati secara default** — jangan diaktifkan (lihat SECURITY.md).
 
@@ -46,6 +47,15 @@ npm start             # build lalu buka aplikasinya
 ```
 
 Build macOS hanya memakai framework sistem (Swift/AppKit/WebKit), tanpa dependensi Swift pihak ketiga. Ikon aplikasi dibuat ulang otomatis oleh `scripts/build-app.sh` lewat `tools/render_icon.swift`.
+
+Untuk rilis macOS yang bisa dipasang updater otomatis, kemas zip + checksum pendampingnya lalu unggah **keduanya** ke GitHub Release:
+
+```bash
+npm run package:macos   # dist/release-<versi>/Muse-Hub-<versi>-macOS-<arch>.zip + .zip.sha256
+npm run build:dmg       # DMG untuk unduhan manual, juga menghasilkan .dmg.sha256
+```
+
+Tanpa berkas `.sha256` pendamping di rilis, updater macOS/Windows menolak memasang pembaruan otomatis (fail-closed).
 
 ### Windows (10/11)
 

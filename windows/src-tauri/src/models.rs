@@ -506,6 +506,8 @@ pub struct UpdateState {
   pub release_notes: Option<String>,
   pub release_url: Option<String>,
   pub download_url: Option<String>,
+  #[serde(default)]
+  pub checksum_url: Option<String>,
   pub asset_name: Option<String>,
   pub asset_size: Option<i64>,
   pub published_at: Option<String>,
@@ -525,6 +527,7 @@ impl UpdateState {
       release_notes: None,
       release_url: None,
       download_url: None,
+      checksum_url: None,
       asset_name: None,
       asset_size: None,
       published_at: None,

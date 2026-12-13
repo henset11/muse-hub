@@ -486,6 +486,7 @@ struct UpdateState: Codable, Equatable {
   var releaseNotes: String?
   var releaseUrl: String?
   var downloadUrl: String?
+  var checksumUrl: String?
   var assetName: String?
   var assetSize: Int64?
   var publishedAt: String?
@@ -503,6 +504,7 @@ struct UpdateState: Codable, Equatable {
       releaseNotes: nil,
       releaseUrl: nil,
       downloadUrl: nil,
+      checksumUrl: nil,
       assetName: nil,
       assetSize: nil,
       publishedAt: nil,

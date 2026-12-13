@@ -312,6 +312,7 @@ export interface UpdateState {
   releaseNotes: string | null;
   releaseUrl: string | null;
   downloadUrl: string | null;
+  checksumUrl: string | null;
   assetName: string | null;
   assetSize: number | null;
   publishedAt: string | null;

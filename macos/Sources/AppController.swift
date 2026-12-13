@@ -773,6 +773,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     do {
       let prepared = try await downloadAndPrepareAutoUpdate(
         downloadUrl: dlUrl,
+        assetName: updateState.assetName,
+        checksumUrl: updateState.checksumUrl,
         expectedSize: expectedSize,
         currentVersion: ver
       ) { [weak self] status, progress, msg in
