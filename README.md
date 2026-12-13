@@ -8,7 +8,7 @@ Aplikasi desktop ringan untuk mengelola **beberapa akun Meta Muse (muse.ai) seka
 
 Muse Hub adalah fork dari [lucaisgrowing/muse-switcher](https://github.com/lucaisgrowing/muse-switcher) (lisensi MIT) pada commit `46ce87505a76954592283455c0cce5c3f9fbde7d` (v1.7.5, 12 Desember 2026), di-rebrand dan diperkeras keamanannya. Lihat [NOTICE](NOTICE) untuk atribusi dan [SECURITY.md](SECURITY.md) untuk model ancaman serta rekomendasi pemakaian aman. README asli upstream disimpan sebagai `README.upstream.md` dan `README.upstream.zh-CN.md`.
 
-Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Rilis saat ini **v1.0.5**; lihat [catatan rilisnya](docs/release-v1.0.5.md). Pengguna build lama yang masih melaporkan versi 1.7.5 perlu memasang v1.0.5 secara manual sekali, karena updater membandingkan nomor versi dan 1.0.5 lebih kecil dari 1.7.5.
+Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Rilis saat ini **v1.0.6**; lihat [catatan rilisnya](docs/release-v1.0.6.md). Pengguna build lama yang masih melaporkan versi 1.7.5 perlu memasang v1.0.6 secara manual sekali, karena updater membandingkan nomor versi dan 1.0.6 lebih kecil dari 1.7.5.
 
 ## Fitur
 
