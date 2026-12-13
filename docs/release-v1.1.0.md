@@ -1,37 +1,63 @@
 # Muse Hub v1.1.0
 
-Rilis fitur: **Mode Proyek / Workspace** — preset sekali klik untuk
-berpindah konteks antar-proyek.
+Rilis fitur: **Mode Proyek / Workspace** — tombol pintas sekali klik
+untuk berpindah konteks antar-proyek.
 
 ## Yang baru
 
 - **Workspace per proyek.** Simpan kombinasi akun Muse, grup chat,
-  halaman tujuan, dan catatan sebagai satu workspace, misalnya
+  halaman tujuan, preset skill, pilihan prompt cepat, tautan & folder
+  proyek, ikon, dan catatan sebagai satu workspace, misalnya
   "KelasPaham", "Kota Belajar", atau "Logo". Daftar workspace tampil
-  di sidebar, terurut dari yang terakhir dipakai.
+  di sidebar dengan ikon dan ringkasan (akun · grup · jumlah skill ·
+  kuota), terurut dari yang terakhir dipakai, dilengkapi teks
+  penjelasan singkat cara pakainya.
 - **Simpan tampilan saat ini.** Satu tombol membuat workspace dari
-  akun aktif, grup aktif, dan halaman yang sedang dibuka; nama
-  disarankan otomatis dan bisa diubah sebelum disimpan.
-- **Buat dan ubah manual.** Nama, akun (boleh tidak ada), grup (boleh
-  tidak ada), halaman tujuan, dan catatan bisa diatur lewat formulir.
-- **Aktivasi sekali klik.** Membuka workspace akan berpindah ke akun
-  dan grup tujuannya lalu membuka halaman tujuannya. Bila akun atau
-  grupnya sudah dihapus, langkah itu dilewati dengan pemberitahuan
-  jelas — workspace-nya tidak ikut terhapus.
+  akun aktif, grup aktif, halaman yang sedang dibuka, dan skill global
+  yang sedang aktif; nama disarankan otomatis dan bisa diubah sebelum
+  disimpan.
+- **Buat dan ubah manual.** Semua isi workspace bisa diatur lewat
+  formulir, termasuk memilih ikon dari daftar yang disediakan.
+- **Preset skill.** Bila sakelar "Terapkan preset skill saat aktivasi"
+  menyala, membuka workspace mengaktifkan skill global terpilih dan
+  menonaktifkan skill global lain (skill khusus obrolan grup tidak
+  disentuh). Bila mati, skill tidak diubah sama sekali.
+- **Prompt cepat per proyek.** Bila prompt cepat dipilih di workspace,
+  hanya prompt itu yang tampil sebagai chip saat workspace aktif;
+  kosong berarti semua tampil seperti biasa.
+- **Tautan & folder proyek.** Isi tautan (mis. repo GitHub) dan/atau
+  folder proyek lokal; tombol kecil di baris workspace membukanya di
+  browser bawaan / Explorer / Finder. Tombol ini tidak mengaktifkan
+  workspace.
+- **Aktivasi sekali klik atau shortcut.** Membuka workspace akan
+  berpindah ke akun dan grup tujuannya, menerapkan preset skill bila
+  dinyalakan, lalu membuka halaman tujuannya. Shortcut
+  Ctrl+Alt+1–9 (macOS Cmd+Option+1–9) membuka workspace sesuai urutan
+  tampilan. Bila akun, grup, atau skillnya sudah dihapus, langkah itu
+  dilewati dengan pemberitahuan jelas — workspace-nya tidak ikut
+  terhapus.
 - **Tersimpan aman.** Workspace ikut tersimpan di penyimpanan lokal
   terenkripsi, ikut dalam backup terenkripsi `.musebackup`, dan ikut
   ter-merge saat impor backup / sinkronisasi WebDAV, sama seperti
   koleksi lain. Data lama tanpa workspace tetap terbaca seperti biasa.
 
-## Batasan yang disengaja
+## Keamanan & batasan yang disengaja
 
-- Aktivasi workspace **hanya berpindah tampilan**. Ia tidak
-  menjalankan CLI lokal, tidak mengirim prompt, dan tidak mengubah
-  skill yang aktif atau folder kerja agent CLI. Preset skill/folder
-  CLI per workspace adalah rencana lanjutan, belum ada di rilis ini,
-  agar berpindah workspace tidak pernah mengejutkan atau menjalankan
-  apa pun tanpa perintah eksplisit darimu. Gerbang konfirmasi CLI
-  grup tetap berlaku penuh.
+- Aktivasi workspace **tidak pernah menjalankan apa pun**: tidak ada
+  CLI lokal, prompt, atau file yang dijalankan, dan folder kerja agent
+  CLI tidak diubah. Satu-satunya perubahan state di luar tampilan
+  adalah preset skill, dan itu pun hanya bila kamu menyalakannya.
+  Gerbang konfirmasi CLI grup tetap berlaku penuh.
+- **Tautan proyek hanya http/https.** Skema lain (mis. `file:` atau
+  `javascript:`) ditolak saat disimpan dan divalidasi ulang saat
+  dibuka, termasuk untuk workspace hasil impor backup. Nilai yang
+  dibuka selalu dibaca dari penyimpanan aplikasi berdasarkan id
+  workspace, bukan dari tampilan.
+- **Folder proyek hanya dibuka bila direktorinya benar-benar ada**,
+  di Explorer/Finder tanpa shell dan tanpa menjalankan file apa pun,
+  dan hanya atas klik tombolnya.
+- Ikon workspace dibatasi daftar emoji yang disediakan, sehingga data
+  impor tidak bisa menyuntikkan teks panjang ke tampilan.
 
 ## Cara memasang
 

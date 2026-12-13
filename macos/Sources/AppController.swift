@@ -2109,15 +2109,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
   }
 
   /// Aktivasi Mode Proyek / Workspace: pindah akun (bila masih ada),
-  /// jadikan grup tujuan aktif (bila masih ada), lalu navigasi ke
-  /// halaman tujuan. Referensi yang sudah terhapus dilewati dengan
-  /// pemberitahuan; workspace tidak dihapus. Tidak menjalankan
-  /// CLI/prompt apa pun dan tidak mengubah skill/agent.
+  /// jadikan grup tujuan aktif (bila masih ada), terapkan preset skill
+  /// global bila applySkills (skill scope group_chat tidak disentuh),
+  /// lalu navigasi ke halaman tujuan. Referensi terhapus dilewati dengan
+  /// pemberitahuan dan dinormalisasi; workspace tidak dihapus. Tidak
+  /// menjalankan CLI/prompt/file apa pun.
   func activateWorkspace(_ workspaceId: String) async throws -> ManagerSnapshot {
-    guard let idx = store.workspaces.firstIndex(where: { $0.id == workspaceId }) else {
+    guard let idx0 = store.workspaces.firstIndex(where: { $0.id == workspaceId }) else {
       throw AppError("Workspace tidak ditemukan")
     }
-    let ws = store.workspaces[idx]
+    let ws = store.workspaces[idx0]
     var missing: [String] = []
     if let accId = ws.accountId {
       if store.accounts.contains(where: { $0.id == accId }) {
@@ -2133,16 +2134,40 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         missing.append("grup")
       }
     }
+    // Preset skill: enabled persis preset yang masih ada, global lain mati.
+    var appliedSkills = false
+    if ws.applySkills {
+      let globalIds = Set(store.skills.filter { $0.scope != "group_chat" }.map { $0.id })
+      let preset = cleanWorkspaceIdList(ws.skillIds)
+      if preset.contains(where: { !globalIds.contains($0) }) { missing.append("skill") }
+      let enable = Set(preset.filter { globalIds.contains($0) })
+      for i in store.skills.indices where store.skills[i].scope != "group_chat" {
+        store.skills[i].enabled = enable.contains(store.skills[i].id)
+      }
+      appliedSkills = true
+    }
     activeSection = normalizeWorkspaceSection(ws.section)
     activeWorkspaceId = ws.id
     store.lastActiveWorkspaceId = ws.id
-    store.workspaces[idx].lastUsedAtMs = nowMs()
-    // Normalisasi referensi hilang agar tidak terus-menerus diperingatkan.
-    if missing.contains("akun") { store.workspaces[idx].accountId = nil }
-    if missing.contains("grup") { store.workspaces[idx].groupId = nil }
+    if let idx = store.workspaces.firstIndex(where: { $0.id == workspaceId }) {
+      store.workspaces[idx].lastUsedAtMs = nowMs()
+      // Normalisasi referensi hilang agar tidak terus-menerus diperingatkan.
+      if missing.contains("akun") { store.workspaces[idx].accountId = nil }
+      if missing.contains("grup") { store.workspaces[idx].groupId = nil }
+      let globalIds = Set(store.skills.filter { $0.scope != "group_chat" }.map { $0.id })
+      store.workspaces[idx].skillIds = cleanWorkspaceIdList(store.workspaces[idx].skillIds)
+        .filter { globalIds.contains($0) }
+      let promptIds = Set(store.quickPrompts.map { $0.id })
+      store.workspaces[idx].quickPromptIds = cleanWorkspaceIdList(store.workspaces[idx].quickPromptIds)
+        .filter { promptIds.contains($0) }
+      store.workspaces[idx].icon = normalizeWorkspaceIcon(store.workspaces[idx].icon)
+      store.workspaces[idx].projectUrl = normalizeWorkspaceUrl(store.workspaces[idx].projectUrl) ?? ""
+      store.workspaces[idx].folderPath = normalizeWorkspaceFolder(store.workspaces[idx].folderPath)
+    }
     notice = missing.isEmpty
       ? "Workspace «\(ws.name)» dibuka"
-      : "Workspace «\(ws.name)» dibuka; \(missing.joined(separator: " dan ")) tujuannya sudah dihapus, langkah itu dilewati"
+      : "Workspace «\(ws.name)» dibuka; \(missing.joined(separator: ", ")) tujuannya sudah dihapus, langkah itu dilewati"
+    if appliedSkills { await syncPluginsToAllViews() }
     layoutWebViews()
     return persistAndEmit()
   }
@@ -2602,7 +2627,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       let cappedName = String(name.prefix(60))
       let note = String(((p["note"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
       let section = normalizeWorkspaceSection(p["section"] as? String)
-      // Referensi akun/grup yang tidak ada dinormalisasi jadi null.
+      let icon = normalizeWorkspaceIcon(p["icon"] as? String)
+      // Tautan hanya http/https; skema lain ditolak saat simpan.
+      let rawUrl = ((p["projectUrl"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let projectUrl: String
+      if rawUrl.isEmpty {
+        projectUrl = ""
+      } else if let valid = normalizeWorkspaceUrl(rawUrl) {
+        projectUrl = valid
+      } else {
+        throw AppError("Tautan proyek harus diawali http:// atau https://")
+      }
+      let folderPath = normalizeWorkspaceFolder(p["folderPath"] as? String)
+      let applySkills = (p["applySkills"] as? Bool) ?? false
+      // Referensi yang tidak ada dinormalisasi hilang (skill hanya global).
+      let globalSkillIds = Set(store.skills.filter { $0.scope != "group_chat" }.map { $0.id })
+      let skillIds = cleanWorkspaceIdList((p["skillIds"] as? [String]) ?? [])
+        .filter { globalSkillIds.contains($0) }
+      let promptIds = Set(store.quickPrompts.map { $0.id })
+      let quickPromptIds = cleanWorkspaceIdList((p["quickPromptIds"] as? [String]) ?? [])
+        .filter { promptIds.contains($0) }
       let rawAccountId = (p["accountId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       let accountId = (rawAccountId?.isEmpty == false && store.accounts.contains(where: { $0.id == rawAccountId }))
         ? rawAccountId : nil
@@ -2615,13 +2659,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         store.workspaces[idx].groupId = groupId
         store.workspaces[idx].section = section
         store.workspaces[idx].note = note
+        store.workspaces[idx].icon = icon
+        store.workspaces[idx].skillIds = skillIds
+        store.workspaces[idx].applySkills = applySkills
+        store.workspaces[idx].quickPromptIds = quickPromptIds
+        store.workspaces[idx].projectUrl = projectUrl
+        store.workspaces[idx].folderPath = folderPath
         store.workspaces[idx].updatedAtMs = nowMs()
       } else {
         let ts = nowMs()
         store.workspaces.append(WorkspaceRecord(
           id: "ws-\(UUID().uuidString.prefix(8).lowercased())",
           name: cappedName, accountId: accountId, groupId: groupId,
-          section: section, note: note, createdAtMs: ts, updatedAtMs: ts
+          section: section, note: note, icon: icon, skillIds: skillIds,
+          applySkills: applySkills, quickPromptIds: quickPromptIds,
+          projectUrl: projectUrl, folderPath: folderPath,
+          createdAtMs: ts, updatedAtMs: ts
         ))
       }
       notice = "Workspace «\(cappedName)» disimpan"
@@ -2638,6 +2691,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     case "activateWorkspace":
       guard let id = args.first as? String else { throw AppError("ID workspace tidak ada") }
       return try toJsonObj(try await activateWorkspace(id))
+
+    case "openWorkspaceLink":
+      // Baca nilai tersimpan dari store; validasi ulang http/https sebelum
+      // membuka di browser bawaan. Hanya atas klik eksplisit pengguna.
+      guard let id = args.first as? String,
+            let ws = store.workspaces.first(where: { $0.id == id }),
+            let valid = normalizeWorkspaceUrl(ws.projectUrl),
+            let url = URL(string: valid)
+      else { return false }
+      NSWorkspace.shared.open(url)
+      return true
+
+    case "openWorkspaceFolder":
+      // Hanya direktori yang benar-benar ada, dibuka di Finder tanpa
+      // shell dan tanpa menjalankan file apa pun.
+      guard let id = args.first as? String,
+            let ws = store.workspaces.first(where: { $0.id == id })
+      else { return false }
+      let path = normalizeWorkspaceFolder(ws.folderPath)
+      var isDir: ObjCBool = false
+      guard !path.isEmpty,
+            FileManager.default.fileExists(atPath: path, isDirectory: &isDir),
+            isDir.boolValue
+      else { return false }
+      NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+      return true
 
     case "openMetaAccountCenter":
       guard let id = args.first as? String else { throw AppError("缺少账号 ID") }
@@ -3867,17 +3946,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     for g in payload.groupChats where !store.groupChats.contains(where: { $0.id == g.id }) {
       store.groupChats.append(g); s.mergedGroups += 1
     }
-    for var w in payload.workspaces
-    where !w.id.isEmpty && !w.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && !store.workspaces.contains(where: { $0.id == w.id }) {
-      // Normalisasi seperti saat simpan: batas panjang + referensi hilang jadi null.
-      w.name = String(w.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-      w.note = String(w.note.prefix(500))
-      w.section = normalizeWorkspaceSection(w.section)
-      if let accId = w.accountId, !store.accounts.contains(where: { $0.id == accId }) { w.accountId = nil }
-      if let gid = w.groupId, !store.groupChats.contains(where: { $0.id == gid }) { w.groupId = nil }
-      store.workspaces.append(w); s.mergedWorkspaces += 1
-    }
     for sk in payload.skills where !store.skills.contains(where: { $0.slug == sk.slug }) {
       store.skills.append(sk); s.mergedSkills += 1
     }
@@ -3885,6 +3953,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       store.plugins.append(pl); s.mergedPlugins += 1
     }
     store.plugins = ensureBuiltinPlugins(store.plugins)
+    // Workspace di-merge setelah akun/grup/skill agar referensinya bisa
+    // dinormalisasi terhadap koleksi hasil merge.
+    for var w in payload.workspaces
+    where !w.id.isEmpty && !w.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && !store.workspaces.contains(where: { $0.id == w.id }) {
+      w.name = String(w.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+      w.note = String(w.note.prefix(500))
+      w.section = normalizeWorkspaceSection(w.section)
+      w.icon = normalizeWorkspaceIcon(w.icon)
+      w.projectUrl = normalizeWorkspaceUrl(w.projectUrl) ?? ""
+      w.folderPath = normalizeWorkspaceFolder(w.folderPath)
+      if let accId = w.accountId, !store.accounts.contains(where: { $0.id == accId }) { w.accountId = nil }
+      if let gid = w.groupId, !store.groupChats.contains(where: { $0.id == gid }) { w.groupId = nil }
+      let globalSkillIds = Set(store.skills.filter { $0.scope != "group_chat" }.map { $0.id })
+      // Skill payload yang slug-nya sudah ada lokal dipetakan ke id lokal.
+      let remappedSkillIds = w.skillIds.map { pid in
+        payload.skills.first(where: { $0.id == pid })
+          .flatMap { psk in store.skills.first(where: { $0.slug == psk.slug })?.id } ?? pid
+      }
+      w.skillIds = cleanWorkspaceIdList(remappedSkillIds).filter { globalSkillIds.contains($0) }
+      let promptIds = Set(store.quickPrompts.map { $0.id })
+      w.quickPromptIds = cleanWorkspaceIdList(w.quickPromptIds).filter { promptIds.contains($0) }
+      store.workspaces.append(w); s.mergedWorkspaces += 1
+    }
     if activeAccountId == nil { activeAccountId = store.accounts.first?.id }
     await syncPluginsToAllViews()
     return s

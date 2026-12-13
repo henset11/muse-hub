@@ -73,10 +73,13 @@ export interface QuickPromptRecord {
 }
 
 /**
- * Mode Proyek / Workspace: preset sekali klik berisi akun tujuan,
- * grup aktif tujuan, halaman tujuan, dan catatan. Aktivasi hanya
- * berpindah tampilan — tidak menjalankan CLI/prompt apa pun dan
- * tidak mengubah state skill/agent.
+ * Mode Proyek / Workspace: tombol pintas sekali klik untuk satu proyek —
+ * akun tujuan, grup aktif, halaman tujuan, preset skill, pilihan prompt
+ * cepat, tautan & folder proyek, ikon, dan catatan. Aktivasi hanya
+ * berpindah tampilan dan (bila applySkills) menyalakan/mematikan skill
+ * global sesuai preset; tidak pernah menjalankan CLI/prompt/file apa pun.
+ * Field preset bersifat aditif: store/backup lama tanpa field ini tetap
+ * terbaca dengan nilai bawaan kosong.
  */
 export interface WorkspaceRecord {
   id: string;
@@ -85,6 +88,18 @@ export interface WorkspaceRecord {
   groupId: string | null;
   section: AppSection;
   note: string;
+  /** Emoji ikon dari daftar yang diizinkan (WORKSPACE_ICONS). */
+  icon: string;
+  /** Skill global (scope bukan group_chat) dalam preset. */
+  skillIds: string[];
+  /** Bila true, aktivasi menyetel enabled skill global persis skillIds. */
+  applySkills: boolean;
+  /** Prompt cepat yang ditampilkan saat workspace ini aktif; kosong = semua. */
+  quickPromptIds: string[];
+  /** Tautan proyek (hanya http/https), dibuka manual lewat tombol. */
+  projectUrl: string;
+  /** Folder proyek lokal, dibuka manual lewat tombol bila masih ada. */
+  folderPath: string;
   createdAtMs: number;
   updatedAtMs: number;
   lastUsedAtMs: number | null;

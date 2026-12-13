@@ -269,9 +269,11 @@ pub struct QuickPromptRecord {
   pub content: String,
 }
 
-/// Mode Proyek / Workspace: preset sekali klik (akun + grup + halaman
-/// tujuan + catatan). Aktivasi hanya berpindah tampilan; tidak
-/// menjalankan CLI/prompt dan tidak mengubah skill/agent.
+/// Mode Proyek / Workspace: tombol pintas sekali klik untuk satu proyek
+/// (akun + grup + halaman + preset skill + pilihan prompt cepat + tautan
+/// & folder proyek + ikon + catatan). Aktivasi hanya berpindah tampilan
+/// dan (bila apply_skills) menyetel skill global; tidak pernah menjalankan
+/// CLI/prompt/file. Field preset aditif: store/backup lama tetap terbaca.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceRecord {
@@ -287,12 +289,89 @@ pub struct WorkspaceRecord {
   pub section: String,
   #[serde(default)]
   pub note: String,
+  #[serde(default = "default_workspace_icon")]
+  pub icon: String,
+  #[serde(default)]
+  pub skill_ids: Vec<String>,
+  #[serde(default)]
+  pub apply_skills: bool,
+  #[serde(default)]
+  pub quick_prompt_ids: Vec<String>,
+  #[serde(default)]
+  pub project_url: String,
+  #[serde(default)]
+  pub folder_path: String,
   #[serde(default)]
   pub created_at_ms: i64,
   #[serde(default)]
   pub updated_at_ms: i64,
   #[serde(default)]
   pub last_used_at_ms: Option<i64>,
+}
+
+/// Ikon emoji workspace yang diizinkan (sama persis dengan renderer/Swift).
+pub const WORKSPACE_ICONS: [&str; 12] = [
+  "📁", "🎓", "🎮", "🎨", "💻", "📚", "🚀", "🧪", "💡", "🏫", "🎵", "🛠",
+];
+pub const WORKSPACE_ICON_DEFAULT: &str = "📁";
+
+fn default_workspace_icon() -> String {
+  WORKSPACE_ICON_DEFAULT.into()
+}
+
+pub fn normalize_workspace_icon(raw: Option<&str>) -> String {
+  match raw {
+    Some(s) if WORKSPACE_ICONS.contains(&s) => s.to_string(),
+    _ => WORKSPACE_ICON_DEFAULT.into(),
+  }
+}
+
+/// Tautan proyek aman: hanya http/https ber-host, tanpa spasi/kontrol,
+/// maks 2048. None bila kosong/tidak valid. Dipakai saat simpan DAN
+/// membuka (backup impor bisa berisi skema berbahaya).
+pub fn normalize_workspace_url(raw: Option<&str>) -> Option<String> {
+  let trimmed = raw.unwrap_or("").trim();
+  if trimmed.is_empty() || trimmed.chars().count() > 2048 {
+    return None;
+  }
+  if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    return None;
+  }
+  let lower = trimmed.to_ascii_lowercase();
+  let rest = lower
+    .strip_prefix("https://")
+    .or_else(|| lower.strip_prefix("http://"))?;
+  let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+  // Buang userinfo/port untuk cek host tidak kosong.
+  let host = host.rsplit('@').next().unwrap_or("");
+  let host = host.split(':').next().unwrap_or("");
+  if host.is_empty() {
+    return None;
+  }
+  Some(trimmed.to_string())
+}
+
+/// Folder proyek: maks 1024, karakter kontrol membuat nilai ditolak ("").
+pub fn normalize_workspace_folder(raw: Option<&str>) -> String {
+  let trimmed = raw.unwrap_or("").trim();
+  if trimmed.chars().any(|c| c.is_control()) {
+    return String::new();
+  }
+  trimmed.chars().take(1024).collect()
+}
+
+/// Bersihkan daftar id: trim, buang kosong, dedupe urutan pertama menang.
+pub fn clean_workspace_id_list(raw: &[String]) -> Vec<String> {
+  let mut seen = std::collections::HashSet::new();
+  let mut out = Vec::new();
+  for v in raw {
+    let id = v.trim().to_string();
+    if id.is_empty() || !seen.insert(id.clone()) {
+      continue;
+    }
+    out.push(id);
+  }
+  out
 }
 
 fn default_workspace_section() -> String {

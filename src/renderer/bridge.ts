@@ -76,9 +76,19 @@ export interface MuseDesktopApi {
     groupId: string | null;
     section: AppSection;
     note: string;
+    icon: string;
+    skillIds: string[];
+    applySkills: boolean;
+    quickPromptIds: string[];
+    projectUrl: string;
+    folderPath: string;
   }) => Promise<ManagerSnapshot>;
   deleteWorkspace: (id: string) => Promise<ManagerSnapshot>;
   activateWorkspace: (id: string) => Promise<ManagerSnapshot>;
+  /** Buka tautan proyek tersimpan (native memvalidasi ulang http/https). */
+  openWorkspaceLink: (id: string) => Promise<boolean>;
+  /** Buka folder proyek tersimpan (native mengecek direktori ada). */
+  openWorkspaceFolder: (id: string) => Promise<boolean>;
   openMetaAccountCenter: (accountId: string) => Promise<ManagerSnapshot>;
   openMuseSpaces: (accountId: string) => Promise<ManagerSnapshot>;
   openExternalUrl: (url: string) => Promise<void>;
@@ -273,6 +283,8 @@ export function createNativeMuseApi(): MuseDesktopApi {
     upsertWorkspace: (payload) => invoke("upsertWorkspace", payload),
     deleteWorkspace: (id) => invoke("deleteWorkspace", id),
     activateWorkspace: (id) => invoke("activateWorkspace", id),
+    openWorkspaceLink: (id) => invoke("openWorkspaceLink", id),
+    openWorkspaceFolder: (id) => invoke("openWorkspaceFolder", id),
     openMetaAccountCenter: (accountId) => invoke("openMetaAccountCenter", accountId),
     openMuseSpaces: (accountId) => invoke("openMuseSpaces", accountId),
     openExternalUrl: (url) => invoke("openExternalUrl", url),

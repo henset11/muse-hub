@@ -16,7 +16,9 @@ use crate::models::{
   merge_site_adapters, now_ms, resolve_adapter_for_host, save_store_atomic, AccountBotState,
   AccountPageError, BackupPayload, CookieSpec, DownloadItemRecord, ExternalAgentRecord,
   GroupChatMessage, GroupChatRecord, GroupMemberRole, GroupSharedSkill, ManagerSnapshot, MemberKey,
-  normalize_workspace_section, MuseAccountRecord, MuseStoreFile, PendingCliConfirmation,
+  clean_workspace_id_list, normalize_workspace_folder, normalize_workspace_icon,
+  normalize_workspace_section, normalize_workspace_url, MuseAccountRecord, MuseStoreFile,
+  PendingCliConfirmation,
   PluginSlashCommand, QuickPromptRecord, WorkspaceRecord,
   QuotaDetail, RelayState, StoreKeyMaterial,
   SiteAdapterConfig, SiteAdaptersSnapshot, SkillRecord, SyncImportSummary, UpdateState,
@@ -1789,6 +1791,27 @@ impl AppManager {
           .take(500)
           .collect();
         let section = normalize_workspace_section(arg0.get("section").and_then(|v| v.as_str()));
+        let icon = normalize_workspace_icon(arg0.get("icon").and_then(|v| v.as_str()));
+        // Tautan hanya http/https; skema lain ditolak saat simpan.
+        let raw_url = arg0.get("projectUrl").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let project_url = if raw_url.is_empty() {
+          String::new()
+        } else {
+          normalize_workspace_url(Some(raw_url))
+            .ok_or("Tautan proyek harus diawali http:// atau https://")?
+        };
+        let folder_path = normalize_workspace_folder(arg0.get("folderPath").and_then(|v| v.as_str()));
+        let apply_skills = arg0.get("applySkills").and_then(|v| v.as_bool()).unwrap_or(false);
+        let raw_skill_ids: Vec<String> = arg0
+          .get("skillIds")
+          .and_then(|v| v.as_array())
+          .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+          .unwrap_or_default();
+        let raw_prompt_ids: Vec<String> = arg0
+          .get("quickPromptIds")
+          .and_then(|v| v.as_array())
+          .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+          .unwrap_or_default();
         let raw_account_id = arg0
           .get("accountId")
           .and_then(|v| v.as_str())
@@ -1808,11 +1831,28 @@ impl AppManager {
           .map(String::from);
         {
           let mut st = self.inner.lock().await;
-          // Referensi akun/grup yang tidak ada dinormalisasi jadi null.
+          // Referensi yang tidak ada dinormalisasi hilang (skill hanya global).
           let account_id = raw_account_id
             .filter(|id| st.store.accounts.iter().any(|a| &a.id == id));
           let group_id = raw_group_id
             .filter(|id| st.store.group_chats.iter().any(|g| &g.id == id));
+          let global_skill_ids: HashSet<&str> = st
+            .store
+            .skills
+            .iter()
+            .filter(|sk| sk.scope != "group_chat")
+            .map(|sk| sk.id.as_str())
+            .collect();
+          let skill_ids: Vec<String> = clean_workspace_id_list(&raw_skill_ids)
+            .into_iter()
+            .filter(|id| global_skill_ids.contains(id.as_str()))
+            .collect();
+          let prompt_ids: HashSet<&str> =
+            st.store.quick_prompts.iter().map(|q| q.id.as_str()).collect();
+          let quick_prompt_ids: Vec<String> = clean_workspace_id_list(&raw_prompt_ids)
+            .into_iter()
+            .filter(|id| prompt_ids.contains(id.as_str()))
+            .collect();
           let existing = edit_id
             .as_ref()
             .and_then(|eid| st.store.workspaces.iter().position(|w| &w.id == eid));
@@ -1823,6 +1863,12 @@ impl AppManager {
             w.group_id = group_id;
             w.section = section;
             w.note = note;
+            w.icon = icon;
+            w.skill_ids = skill_ids;
+            w.apply_skills = apply_skills;
+            w.quick_prompt_ids = quick_prompt_ids;
+            w.project_url = project_url;
+            w.folder_path = folder_path;
             w.updated_at_ms = now_ms();
           } else {
             let ts = now_ms();
@@ -1833,6 +1879,12 @@ impl AppManager {
               group_id,
               section,
               note,
+              icon,
+              skill_ids,
+              apply_skills,
+              quick_prompt_ids,
+              project_url,
+              folder_path,
               created_at_ms: ts,
               updated_at_ms: ts,
               last_used_at_ms: None,
@@ -1860,13 +1912,14 @@ impl AppManager {
       }
 
       // Aktivasi Mode Proyek / Workspace: pindah akun (bila masih ada),
-      // jadikan grup tujuan aktif (bila masih ada), lalu navigasi ke
-      // halaman tujuan. Referensi terhapus dilewati dengan
-      // pemberitahuan; workspace tidak dihapus. Tidak menjalankan
-      // CLI/prompt apa pun dan tidak mengubah skill/agent.
+      // jadikan grup tujuan aktif (bila masih ada), terapkan preset skill
+      // global bila apply_skills (skill scope group_chat tidak disentuh),
+      // lalu navigasi ke halaman tujuan. Referensi terhapus dilewati
+      // dengan pemberitahuan dan dinormalisasi; workspace tidak dihapus.
+      // Tidak menjalankan CLI/prompt/file apa pun.
       "activateWorkspace" => {
         let id = arg0.as_str().ok_or("ID workspace tidak disertakan")?.to_string();
-        let account_to_open = {
+        let (account_to_open, applied_skills) = {
           let mut st = self.inner.lock().await;
           let idx = st
             .store
@@ -1895,6 +1948,47 @@ impl AppManager {
               st.store.workspaces[idx].group_id = None;
             }
           }
+          // Preset skill: enabled persis preset yang masih ada, global lain mati.
+          let global_skill_ids: HashSet<String> = st
+            .store
+            .skills
+            .iter()
+            .filter(|sk| sk.scope != "group_chat")
+            .map(|sk| sk.id.clone())
+            .collect();
+          let preset = clean_workspace_id_list(&ws.skill_ids);
+          let mut applied_skills = false;
+          if ws.apply_skills {
+            if preset.iter().any(|id| !global_skill_ids.contains(id)) {
+              missing.push("skill");
+            }
+            let enable: HashSet<&str> = preset
+              .iter()
+              .filter(|id| global_skill_ids.contains(*id))
+              .map(|id| id.as_str())
+              .collect();
+            for sk in st.store.skills.iter_mut() {
+              if sk.scope != "group_chat" {
+                sk.enabled = enable.contains(sk.id.as_str());
+              }
+            }
+            applied_skills = true;
+          }
+          // Normalisasi referensi preset + nilai tautan/folder/ikon.
+          let prompt_ids: HashSet<String> =
+            st.store.quick_prompts.iter().map(|q| q.id.clone()).collect();
+          let w = &mut st.store.workspaces[idx];
+          w.skill_ids = preset
+            .into_iter()
+            .filter(|id| global_skill_ids.contains(id))
+            .collect();
+          w.quick_prompt_ids = clean_workspace_id_list(&w.quick_prompt_ids.clone())
+            .into_iter()
+            .filter(|id| prompt_ids.contains(id))
+            .collect();
+          w.icon = normalize_workspace_icon(Some(&w.icon.clone()));
+          w.project_url = normalize_workspace_url(Some(&w.project_url.clone())).unwrap_or_default();
+          w.folder_path = normalize_workspace_folder(Some(&w.folder_path.clone()));
           st.active_section = normalize_workspace_section(Some(&ws.section));
           st.active_workspace_id = Some(ws.id.clone());
           st.store.last_active_workspace_id = Some(ws.id.clone());
@@ -1905,18 +1999,70 @@ impl AppManager {
             format!(
               "Workspace «{}» dibuka; {} tujuannya sudah dihapus, langkah itu dilewati",
               ws.name,
-              missing.join(" dan ")
+              missing.join(", ")
             )
           });
           Self::apply_layout_locked(app, &mut st);
-          account_to_open
+          (account_to_open, applied_skills)
         };
         if let Some(aid) = account_to_open {
           let _ = self.ensure_account_view(app, &aid, true).await;
           let mut st = self.inner.lock().await;
           Self::apply_layout_locked(app, &mut st);
         }
+        if applied_skills {
+          self.sync_plugins_to_all(app).await;
+        }
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
+      // Buka tautan proyek tersimpan di browser bawaan. Nilai dibaca dari
+      // store berdasarkan id (bukan dari renderer) dan divalidasi ulang
+      // http/https. Hanya atas klik eksplisit pengguna.
+      "openWorkspaceLink" => {
+        let id = arg0.as_str().ok_or("ID workspace tidak disertakan")?.to_string();
+        let url = {
+          let st = self.inner.lock().await;
+          st.store
+            .workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| normalize_workspace_url(Some(&w.project_url)))
+        };
+        match url {
+          Some(u) => Ok(Value::Bool(open::that(u).is_ok())),
+          None => Ok(Value::Bool(false)),
+        }
+      }
+
+      // Buka folder proyek tersimpan di Explorer/Finder. Hanya direktori
+      // yang benar-benar ada; tanpa shell, tanpa menjalankan file apa pun.
+      "openWorkspaceFolder" => {
+        let id = arg0.as_str().ok_or("ID workspace tidak disertakan")?.to_string();
+        let folder = {
+          let st = self.inner.lock().await;
+          st.store
+            .workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| normalize_workspace_folder(Some(&w.folder_path)))
+            .unwrap_or_default()
+        };
+        if folder.is_empty() || !PathBuf::from(&folder).is_dir() {
+          return Ok(Value::Bool(false));
+        }
+        #[cfg(windows)]
+        {
+          let ok = std::process::Command::new("explorer")
+            .arg(&folder)
+            .spawn()
+            .is_ok();
+          Ok(Value::Bool(ok))
+        }
+        #[cfg(not(windows))]
+        {
+          Ok(Value::Bool(open::that(PathBuf::from(&folder)).is_ok()))
+        }
       }
 
       "openMetaAccountCenter" => {
@@ -3055,30 +3201,13 @@ impl AppManager {
           s.merged_groups += 1;
         }
       }
-      for mut w in payload.workspaces {
-        if w.id.is_empty()
-          || w.name.trim().is_empty()
-          || st.store.workspaces.iter().any(|x| x.id == w.id)
-        {
-          continue;
-        }
-        // Normalisasi seperti saat simpan: batas panjang + referensi hilang jadi null.
-        w.name = w.name.trim().chars().take(60).collect();
-        w.note = w.note.chars().take(500).collect();
-        w.section = normalize_workspace_section(Some(&w.section));
-        if let Some(acc_id) = &w.account_id {
-          if !st.store.accounts.iter().any(|a| &a.id == acc_id) {
-            w.account_id = None;
-          }
-        }
-        if let Some(gid) = &w.group_id {
-          if !st.store.group_chats.iter().any(|g| &g.id == gid) {
-            w.group_id = None;
-          }
-        }
-        st.store.workspaces.push(w);
-        s.merged_workspaces += 1;
-      }
+      // Simpan pasangan id/slug skill payload untuk pemetaan referensi
+      // workspace setelah merge (payload.skills dipindahkan loop berikut).
+      let payload_skill_refs: Vec<(String, String)> = payload
+        .skills
+        .iter()
+        .map(|sk| (sk.id.clone(), sk.slug.clone()))
+        .collect();
       for sk in payload.skills {
         if !st.store.skills.iter().any(|x| x.slug == sk.slug) {
           st.store.skills.push(sk);
@@ -3092,6 +3221,67 @@ impl AppManager {
         }
       }
       st.store.plugins = ensure_builtin_plugins(st.store.plugins.clone());
+      // Workspace di-merge setelah akun/grup/skill agar referensinya bisa
+      // dinormalisasi terhadap koleksi hasil merge. Skill yang slug-nya
+      // sudah ada lokal dipetakan dari id payload ke id lokal.
+      let skill_id_remap: HashMap<String, String> = payload_skill_refs
+        .iter()
+        .filter_map(|(pid, slug)| {
+          st.store
+            .skills
+            .iter()
+            .find(|x| &x.slug == slug)
+            .map(|local| (pid.clone(), local.id.clone()))
+        })
+        .collect();
+      for mut w in payload.workspaces {
+        if w.id.is_empty()
+          || w.name.trim().is_empty()
+          || st.store.workspaces.iter().any(|x| x.id == w.id)
+        {
+          continue;
+        }
+        w.name = w.name.trim().chars().take(60).collect();
+        w.note = w.note.chars().take(500).collect();
+        w.section = normalize_workspace_section(Some(&w.section));
+        w.icon = normalize_workspace_icon(Some(&w.icon));
+        w.project_url = normalize_workspace_url(Some(&w.project_url)).unwrap_or_default();
+        w.folder_path = normalize_workspace_folder(Some(&w.folder_path));
+        if let Some(acc_id) = &w.account_id {
+          if !st.store.accounts.iter().any(|a| &a.id == acc_id) {
+            w.account_id = None;
+          }
+        }
+        if let Some(gid) = &w.group_id {
+          if !st.store.group_chats.iter().any(|g| &g.id == gid) {
+            w.group_id = None;
+          }
+        }
+        let global_skill_ids: HashSet<&str> = st
+          .store
+          .skills
+          .iter()
+          .filter(|sk| sk.scope != "group_chat")
+          .map(|sk| sk.id.as_str())
+          .collect();
+        let remapped: Vec<String> = w
+          .skill_ids
+          .iter()
+          .map(|id| skill_id_remap.get(id).cloned().unwrap_or_else(|| id.clone()))
+          .collect();
+        w.skill_ids = clean_workspace_id_list(&remapped)
+          .into_iter()
+          .filter(|id| global_skill_ids.contains(id.as_str()))
+          .collect();
+        let prompt_ids: HashSet<&str> =
+          st.store.quick_prompts.iter().map(|q| q.id.as_str()).collect();
+        w.quick_prompt_ids = clean_workspace_id_list(&w.quick_prompt_ids)
+          .into_iter()
+          .filter(|id| prompt_ids.contains(id.as_str()))
+          .collect();
+        st.store.workspaces.push(w);
+        s.merged_workspaces += 1;
+      }
       if st.active_account_id.is_none() {
         st.active_account_id = st.store.accounts.first().map(|a| a.id.clone());
       }

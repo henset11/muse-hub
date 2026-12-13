@@ -2,12 +2,18 @@ import qrcode from "qrcode-generator";
 import { formatRemainingExpiry } from "../shared/quota";
 import { BUILTIN_SKILL_PRESETS, SAMPLE_CUSTOM_PLUGIN_MANIFEST } from "../shared/skills-plugins";
 import {
+  filterQuickPromptsForWorkspace,
+  normalizeWorkspaceIcon,
   planWorkspaceActivation,
   sortWorkspaces,
   suggestWorkspaceName,
   validateWorkspaceDraft,
+  workspaceShortcutIndex,
+  WORKSPACE_FOLDER_MAX,
+  WORKSPACE_ICONS,
   WORKSPACE_NAME_MAX,
   WORKSPACE_NOTE_MAX,
+  WORKSPACE_URL_MAX,
 } from "../shared/workspace";
 import type {
   AppSection,
@@ -218,6 +224,12 @@ type ModalState =
       groupId: string | null;
       section: AppSection;
       note: string;
+      icon: string;
+      skillIds: string[];
+      applySkills: boolean;
+      quickPromptIds: string[];
+      projectUrl: string;
+      folderPath: string;
     }
   | {
       kind: "group";
@@ -1025,10 +1037,40 @@ function workspaceSectionLabel(section: AppSection): string {
   }
 }
 
+/** Skill global yang dikelola preset workspace (scope grup tidak disentuh). */
+function globalSkills() {
+  return (snapshot?.skills || []).filter((sk) => sk.scope !== "group_chat");
+}
+
+function activeWorkspace(): WorkspaceRecord | null {
+  if (!snapshot?.activeWorkspaceId) return null;
+  return (snapshot.workspaces || []).find((w) => w.id === snapshot!.activeWorkspaceId) || null;
+}
+
+/** Aktivasi workspace dari klik/shortcut, dengan pemberitahuan referensi hilang. */
+function activateWorkspaceById(ws: WorkspaceRecord): void {
+  if (!snapshot) return;
+  // Pratinjau rencana aktivasi untuk pemberitahuan referensi hilang;
+  // native menerapkan aturan yang sama dan jadi sumber kebenaran.
+  const plan = planWorkspaceActivation(
+    ws,
+    snapshot.accounts.map((a) => a.id),
+    snapshot.groupChats.map((g) => g.id),
+    globalSkills().map((sk) => sk.id)
+  );
+  void runAction(async () => {
+    await api.activateWorkspace(ws.id);
+    if (plan.missingAccount) showToast(t("wsMissingAccount", languagePref), true);
+    else if (plan.missingGroup) showToast(t("wsMissingGroup", languagePref), true);
+    else if (plan.missingSkillIds.length > 0) showToast(t("wsMissingSkill", languagePref), true);
+  });
+}
+
 /**
  * Panel Mode Proyek / Workspace di atas daftar akun/grup (sidebar).
- * Aktivasi hanya berpindah akun/grup/halaman — tidak menjalankan
- * CLI/prompt dan tidak mengubah skill/agent.
+ * Tombol pintas proyek: aktivasi berpindah akun/grup/halaman dan, bila
+ * preset skill menyala, menyetel skill global. Tidak menjalankan
+ * CLI/prompt/file apa pun; tautan/folder hanya dibuka lewat tombolnya.
  */
 function renderWorkspacePanel(): string {
   if (!snapshot) return "";
@@ -1044,23 +1086,34 @@ function renderWorkspacePanel(): string {
             const grp = ws.groupId
               ? snapshot!.groupChats.find((g) => g.id === ws.groupId)
               : null;
+            const skillCount = ws.applySkills
+              ? (ws.skillIds || []).filter((id) => globalSkills().some((sk) => sk.id === id)).length
+              : null;
+            const quota =
+              acc?.quotaText && acc.quotaText !== "Menyinkronkan kuota…"
+                ? `${t("wsQuota", languagePref)} ${acc.quotaText}`
+                : null;
             const parts = [
               acc ? acc.alias : ws.accountId ? t("wsMissingAccount", languagePref) : null,
               grp ? grp.name : ws.groupId ? t("wsMissingGroup", languagePref) : null,
-              workspaceSectionLabel(ws.section),
+              skillCount !== null ? `${skillCount} ${t("wsSkillUnit", languagePref)}` : null,
+              quota,
             ].filter(Boolean) as string[];
             const active = snapshot!.activeWorkspaceId === ws.id;
             return `
               <div class="ws-item ${active ? "active" : ""}" data-activate-workspace="${esc(ws.id)}" title="${esc(t("wsActivate", languagePref))}: ${esc(ws.name)}">
+                <span class="ws-item-icon">${esc(normalizeWorkspaceIcon(ws.icon))}</span>
                 <div class="ws-item-main">
                   <div class="ws-item-name-row">
                     <span class="ws-item-name">${esc(ws.name)}</span>
                     ${active ? `<span class="badge">${esc(t("wsActive", languagePref))}</span>` : ""}
                   </div>
-                  <div class="ws-item-sub">${esc(parts.join(" · "))}</div>
+                  <div class="ws-item-sub">${esc(parts.join(" · ") || workspaceSectionLabel(ws.section))}</div>
                   ${ws.note ? `<div class="ws-item-note">${esc(ws.note)}</div>` : ""}
                 </div>
                 <div class="ws-item-ops" data-stop-prop="1">
+                  ${ws.projectUrl ? `<button class="icon-op" data-ws-open-link="${esc(ws.id)}" title="${esc(t("wsOpenLink", languagePref))}">${ICO.link}</button>` : ""}
+                  ${ws.folderPath ? `<button class="icon-op" data-ws-open-folder="${esc(ws.id)}" title="${esc(t("wsOpenFolder", languagePref))}">${ICO.folder}</button>` : ""}
                   <button class="icon-op" data-edit-workspace="${esc(ws.id)}" title="${esc(t("wsEdit", languagePref))}">${ICO.edit}</button>
                   <button class="icon-op danger" data-delete-workspace="${esc(ws.id)}" title="${esc(t("wsDelete", languagePref))}">${ICO.trash}</button>
                 </div>
@@ -1074,6 +1127,7 @@ function renderWorkspacePanel(): string {
         <button class="btn xs" id="btn-ws-save-current" title="${esc(t("wsHint", languagePref))}">${ICO.plus} ${esc(t("wsSaveCurrent", languagePref))}</button>
         <button class="icon-op" id="btn-ws-new" title="${esc(t("wsNew", languagePref))}">${ICO.plus}</button>
       </div>
+      <div class="hint-text ws-help">${esc(t("wsHelp", languagePref))}</div>
       ${rows}
     </div>
   `;
@@ -1340,7 +1394,7 @@ function renderAccountsStage(): string {
   const hasMultipleAccounts = snapshot.accounts.length > 1;
   const planPct = acc.quotaDetail?.planUsedPercent ?? null;
   const isQuotaTight = planPct !== null && planPct >= 90;
-  const quickPrompts = snapshot.quickPrompts || [];
+  const quickPrompts = filterQuickPromptsForWorkspace(snapshot.quickPrompts || [], activeWorkspace());
 
   return `
     <main class="stage">
@@ -2593,6 +2647,35 @@ function renderModal(): string {
           `<option value="${sec}" ${m.section === sec ? "selected" : ""}>${esc(workspaceSectionLabel(sec))}</option>`
       )
       .join("");
+    const iconOpts = WORKSPACE_ICONS.map(
+      (ic) =>
+        `<button type="button" class="ws-icon-opt ${normalizeWorkspaceIcon(m.icon) === ic ? "selected" : ""}" data-ws-icon="${ic}" title="${esc(t("wsIcon", languagePref))}">${ic}</button>`
+    ).join("");
+    const skillChecks =
+      globalSkills().length === 0
+        ? `<div class="hint-text">${esc(t("wsSkillsEmpty", languagePref))}</div>`
+        : globalSkills()
+            .map(
+              (sk) => `
+              <label class="member-check-item">
+                <input type="checkbox" data-ws-skill="${esc(sk.id)}" ${m.skillIds.includes(sk.id) ? "checked" : ""} />
+                <span>${esc(sk.name)}</span>
+                <span class="badge muted">/${esc(sk.slug)}</span>
+              </label>`
+            )
+            .join("");
+    const promptChecks =
+      (snapshot.quickPrompts || []).length === 0
+        ? `<div class="hint-text">${esc(t("wsQuickPromptsEmpty", languagePref))}</div>`
+        : (snapshot.quickPrompts || [])
+            .map(
+              (qp) => `
+              <label class="member-check-item">
+                <input type="checkbox" data-ws-prompt="${esc(qp.id)}" ${m.quickPromptIds.includes(qp.id) ? "checked" : ""} />
+                <span>${esc(qp.label)}</span>
+              </label>`
+            )
+            .join("");
     return `
       <div class="modal-backdrop" id="modal-backdrop">
         <div class="modal-box">
@@ -2617,6 +2700,32 @@ function renderModal(): string {
             <div class="field">
               <label>${esc(t("wsSection", languagePref))}</label>
               <select id="m-ws-section" class="select">${sectionOpts}</select>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsIcon", languagePref))}</label>
+              <div class="ws-icon-row" id="m-ws-icons">${iconOpts}</div>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsSkills", languagePref))}</label>
+              <div class="member-check-list ws-check-list">${skillChecks}</div>
+              <label class="member-check-item ws-apply-row">
+                <input type="checkbox" class="switch" id="m-ws-apply-skills" ${m.applySkills ? "checked" : ""} />
+                <span>${esc(t("wsApplySkills", languagePref))}</span>
+              </label>
+              <div class="hint-text">${esc(t("wsApplySkillsHint", languagePref))}</div>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsQuickPrompts", languagePref))}</label>
+              <div class="member-check-list ws-check-list">${promptChecks}</div>
+              <div class="hint-text">${esc(t("wsQuickPromptsHint", languagePref))}</div>
+            </div>
+            <div class="field">
+              <label>${esc(t("wsProjectUrl", languagePref))}</label>
+              <input id="m-ws-url" class="input" maxlength="${WORKSPACE_URL_MAX}" placeholder="https://github.com/…/kelas-paham" value="${esc(m.projectUrl)}" />
+            </div>
+            <div class="field">
+              <label>${esc(t("wsFolderPath", languagePref))}</label>
+              <input id="m-ws-folder" class="input" maxlength="${WORKSPACE_FOLDER_MAX}" placeholder="C:\\Proyek\\KelasPaham" value="${esc(m.folderPath)}" />
             </div>
             <div class="field">
               <label>${esc(t("wsNote", languagePref))}</label>
@@ -3050,7 +3159,7 @@ function renderModal(): string {
       { id: "lang", label: t("cmdLang", languagePref), hint: "" },
      ...(privacyPin ? [{ id: "lock", label: t("cmdLock", languagePref), hint: "" }] : []),
     ].filter((a) => !q || a.label.toLowerCase().includes(q) || a.id.includes(q));
-    const promptHits = (snapshot.quickPrompts || []).filter(
+    const promptHits = filterQuickPromptsForWorkspace(snapshot.quickPrompts || [], activeWorkspace()).filter(
       (p) => !q || p.label.toLowerCase().includes(q) || p.content.toLowerCase().includes(q)
     );
     const hasAny = accHits.length > 0 || actions.length > 0 || promptHits.length > 0;
@@ -3734,18 +3843,26 @@ function bindEvents(): void {
       const ws: WorkspaceRecord | undefined = (snapshot?.workspaces || []).find(
         (w) => w.id === el.dataset.activateWorkspace
       );
-      if (!ws || !snapshot) return;
-      // Pratinjau rencana aktivasi untuk pemberitahuan referensi hilang;
-      // native menerapkan aturan yang sama dan jadi sumber kebenaran.
-      const plan = planWorkspaceActivation(
-        ws,
-        snapshot.accounts.map((a) => a.id),
-        snapshot.groupChats.map((g) => g.id)
-      );
+      if (ws) activateWorkspaceById(ws);
+    };
+  });
+
+  // Tombol tautan/folder hanya membuka tujuan tersimpan; tidak mengaktifkan workspace.
+  document.querySelectorAll<HTMLElement>("[data-ws-open-link]").forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
       void runAction(async () => {
-        await api.activateWorkspace(ws.id);
-        if (plan.missingAccount) showToast(t("wsMissingAccount", languagePref), true);
-        else if (plan.missingGroup) showToast(t("wsMissingGroup", languagePref), true);
+        const ok = await api.openWorkspaceLink(el.dataset.wsOpenLink!);
+        if (!ok) throw new Error(t("wsUrlInvalid", languagePref));
+      });
+    };
+  });
+  document.querySelectorAll<HTMLElement>("[data-ws-open-folder]").forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      void runAction(async () => {
+        const ok = await api.openWorkspaceFolder(el.dataset.wsOpenFolder!);
+        if (!ok) throw new Error(t("wsFolderMissing", languagePref));
       });
     };
   });
@@ -3762,6 +3879,12 @@ function bindEvents(): void {
         groupId: ws.groupId,
         section: ws.section,
         note: ws.note || "",
+        icon: normalizeWorkspaceIcon(ws.icon),
+        skillIds: [...(ws.skillIds || [])],
+        applySkills: ws.applySkills === true,
+        quickPromptIds: [...(ws.quickPromptIds || [])],
+        projectUrl: ws.projectUrl || "",
+        folderPath: ws.folderPath || "",
       });
     };
   });
@@ -3779,6 +3902,7 @@ function bindEvents(): void {
     if (!snapshot) return;
     const grp = getActiveGroup();
     const acc = getActiveAccount();
+    const enabledSkillIds = globalSkills().filter((sk) => sk.enabled).map((sk) => sk.id);
     void openModal({
       kind: "workspace",
       editingId: null,
@@ -3791,6 +3915,12 @@ function bindEvents(): void {
       groupId: snapshot.activeGroupId,
       section: snapshot.activeSection,
       note: "",
+      icon: "📁",
+      skillIds: enabledSkillIds,
+      applySkills: globalSkills().length > 0,
+      quickPromptIds: [],
+      projectUrl: "",
+      folderPath: "",
     });
   });
 
@@ -3803,6 +3933,12 @@ function bindEvents(): void {
       groupId: null,
       section: "accounts",
       note: "",
+      icon: "📁",
+      skillIds: [],
+      applySkills: false,
+      quickPromptIds: [],
+      projectUrl: "",
+      folderPath: "",
     });
   });
 
@@ -4617,7 +4753,19 @@ function bindEvents(): void {
 
   if (modal?.kind === "workspace") {
     const m = modal;
+    document.querySelectorAll<HTMLElement>("[data-ws-icon]").forEach((el) => {
+      el.onclick = () => {
+        m.icon = normalizeWorkspaceIcon(el.dataset.wsIcon);
+        document
+          .querySelectorAll<HTMLElement>("[data-ws-icon]")
+          .forEach((x) => x.classList.toggle("selected", x === el));
+      };
+    });
     document.getElementById("btn-submit-workspace")?.addEventListener("click", () => {
+      const checkedIds = (sel: string) =>
+        Array.from(document.querySelectorAll<HTMLInputElement>(sel)).map(
+          (cb) => cb.dataset.wsSkill || cb.dataset.wsPrompt || ""
+        );
       const checked = validateWorkspaceDraft({
         id: m.editingId || undefined,
         name: (document.getElementById("m-ws-name") as HTMLInputElement)?.value || "",
@@ -4625,12 +4773,20 @@ function bindEvents(): void {
         groupId: (document.getElementById("m-ws-group") as HTMLSelectElement)?.value || null,
         section: (document.getElementById("m-ws-section") as HTMLSelectElement)?.value || "accounts",
         note: (document.getElementById("m-ws-note") as HTMLTextAreaElement)?.value || "",
+        icon: m.icon,
+        skillIds: checkedIds("[data-ws-skill]:checked"),
+        applySkills: (document.getElementById("m-ws-apply-skills") as HTMLInputElement)?.checked === true,
+        quickPromptIds: checkedIds("[data-ws-prompt]:checked"),
+        projectUrl: (document.getElementById("m-ws-url") as HTMLInputElement)?.value || "",
+        folderPath: (document.getElementById("m-ws-folder") as HTMLInputElement)?.value || "",
       });
       if (!checked.ok) {
         showToast(
           checked.error === "name_empty"
             ? t("wsNameEmpty", languagePref)
-            : `${t("wsName", languagePref)} maks ${WORKSPACE_NAME_MAX} / ${t("wsNote", languagePref)} maks ${WORKSPACE_NOTE_MAX}`,
+            : checked.error === "url_invalid"
+              ? t("wsUrlInvalid", languagePref)
+              : `${t("wsName", languagePref)} maks ${WORKSPACE_NAME_MAX} / ${t("wsNote", languagePref)} maks ${WORKSPACE_NOTE_MAX}`,
           true
         );
         return;
@@ -4852,6 +5008,25 @@ function setupNativeWindowInteractions(): void {
       e.preventDefault();
       void openModal(null);
       return;
+    }
+    // Ctrl+Alt+1..9 / Cmd+Option+1..9: aktifkan workspace urutan tampilan ke-n.
+    // Tidak bentrok dengan ganti akun Ctrl/Cmd+1..9 (tanpa Alt) di bawah.
+    const wsIdx = workspaceShortcutIndex(e);
+    if (wsIdx !== null && !appLocked && !modal) {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable === true;
+      if (!typing && snapshot) {
+        const ws = sortWorkspaces(snapshot.workspaces || [])[wsIdx];
+        if (ws) {
+          e.preventDefault();
+          activateWorkspaceById(ws);
+          return;
+        }
+      }
     }
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || e.altKey || appLocked) return;

@@ -95,9 +95,11 @@ struct QuickPromptRecord: Codable, Equatable {
   var content: String
 }
 
-/// Mode Proyek / Workspace: preset sekali klik (akun + grup + halaman
-/// tujuan + catatan). Aktivasi hanya berpindah tampilan; tidak
-/// menjalankan CLI/prompt dan tidak mengubah skill/agent.
+/// Mode Proyek / Workspace: tombol pintas sekali klik untuk satu proyek
+/// (akun + grup + halaman + preset skill + pilihan prompt cepat + tautan
+/// & folder proyek + ikon + catatan). Aktivasi hanya berpindah tampilan
+/// dan (bila applySkills) menyetel skill global; tidak pernah menjalankan
+/// CLI/prompt/file. Field preset aditif: store/backup lama tetap terbaca.
 struct WorkspaceRecord: Codable, Equatable {
   var id: String
   var name: String
@@ -106,22 +108,34 @@ struct WorkspaceRecord: Codable, Equatable {
   /// accounts | groups | skills_plugins | sync | settings
   var section: String
   var note: String
+  var icon: String
+  var skillIds: [String]
+  var applySkills: Bool
+  var quickPromptIds: [String]
+  var projectUrl: String
+  var folderPath: String
   var createdAtMs: Int64
   var updatedAtMs: Int64
   var lastUsedAtMs: Int64?
 
   enum CodingKeys: String, CodingKey {
     case id, name, accountId, groupId, section, note
+    case icon, skillIds, applySkills, quickPromptIds, projectUrl, folderPath
     case createdAtMs, updatedAtMs, lastUsedAtMs
   }
 
   init(
     id: String, name: String, accountId: String?, groupId: String?,
-    section: String, note: String, createdAtMs: Int64, updatedAtMs: Int64,
+    section: String, note: String, icon: String = workspaceIconDefault,
+    skillIds: [String] = [], applySkills: Bool = false,
+    quickPromptIds: [String] = [], projectUrl: String = "", folderPath: String = "",
+    createdAtMs: Int64, updatedAtMs: Int64,
     lastUsedAtMs: Int64? = nil
   ) {
     self.id = id; self.name = name; self.accountId = accountId; self.groupId = groupId
-    self.section = section; self.note = note
+    self.section = section; self.note = note; self.icon = icon
+    self.skillIds = skillIds; self.applySkills = applySkills
+    self.quickPromptIds = quickPromptIds; self.projectUrl = projectUrl; self.folderPath = folderPath
     self.createdAtMs = createdAtMs; self.updatedAtMs = updatedAtMs; self.lastUsedAtMs = lastUsedAtMs
   }
 
@@ -133,10 +147,61 @@ struct WorkspaceRecord: Codable, Equatable {
     groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
     section = try c.decodeIfPresent(String.self, forKey: .section) ?? "accounts"
     note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+    icon = normalizeWorkspaceIcon(try c.decodeIfPresent(String.self, forKey: .icon))
+    skillIds = try c.decodeIfPresent([String].self, forKey: .skillIds) ?? []
+    applySkills = try c.decodeIfPresent(Bool.self, forKey: .applySkills) ?? false
+    quickPromptIds = try c.decodeIfPresent([String].self, forKey: .quickPromptIds) ?? []
+    projectUrl = try c.decodeIfPresent(String.self, forKey: .projectUrl) ?? ""
+    folderPath = try c.decodeIfPresent(String.self, forKey: .folderPath) ?? ""
     createdAtMs = try c.decodeIfPresent(Int64.self, forKey: .createdAtMs) ?? 0
     updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? createdAtMs
     lastUsedAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastUsedAtMs)
   }
+}
+
+/// Ikon emoji workspace yang diizinkan (sama persis dengan renderer/Rust).
+let workspaceIcons = ["📁", "🎓", "🎮", "🎨", "💻", "📚", "🚀", "🧪", "💡", "🏫", "🎵", "🛠"]
+let workspaceIconDefault = "📁"
+
+func normalizeWorkspaceIcon(_ raw: String?) -> String {
+  if let raw, workspaceIcons.contains(raw) { return raw }
+  return workspaceIconDefault
+}
+
+/// Tautan proyek aman: hanya http/https ber-host, tanpa spasi/kontrol,
+/// maks 2048. Nil bila kosong/tidak valid. Dipakai saat simpan DAN membuka
+/// (backup impor bisa berisi skema berbahaya).
+func normalizeWorkspaceUrl(_ raw: String?) -> String? {
+  let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !trimmed.isEmpty, trimmed.count <= 2048 else { return nil }
+  guard trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+        trimmed.rangeOfCharacter(from: .controlCharacters) == nil,
+        let comps = URLComponents(string: trimmed),
+        let scheme = comps.scheme?.lowercased(),
+        scheme == "http" || scheme == "https",
+        let host = comps.host, !host.isEmpty
+  else { return nil }
+  return trimmed
+}
+
+/// Folder proyek: maks 1024, karakter kontrol membuat nilai ditolak ("").
+func normalizeWorkspaceFolder(_ raw: String?) -> String {
+  let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+  if trimmed.rangeOfCharacter(from: .controlCharacters) != nil { return "" }
+  return String(trimmed.prefix(1024))
+}
+
+/// Bersihkan daftar id: trim, buang kosong, dedupe urutan pertama menang.
+func cleanWorkspaceIdList(_ raw: [String]) -> [String] {
+  var seen = Set<String>()
+  var out: [String] = []
+  for v in raw {
+    let id = v.trimmingCharacters(in: .whitespacesAndNewlines)
+    if id.isEmpty || seen.contains(id) { continue }
+    seen.insert(id)
+    out.append(id)
+  }
+  return out
 }
 
 /// Halaman tujuan workspace yang valid; selain ini dinormalisasi ke "accounts".
