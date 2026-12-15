@@ -15,7 +15,7 @@ status ikatan thread per anggota + tombol "Mulai ruang baru" (reset ikatan
 saja, riwayat grup tetap), toast Windows WinRT + badge taskbar/Dock +
 belum-dibaca per akun + bisukan notifikasi per akun, urutan akun
 manual/aktivitas terbaru dengan status sekilas, dan peringatan kuota
-80%/90% sekali per siklus. Commit: `__COMMIT_PRIORITAS_1__`.
+80%/90% sekali per siklus. Commit: `7e2b436`.
 Verifikasi akhir (toast klik-akun, badge taskbar) menunggu build Windows
 pengguna dari main.
 
