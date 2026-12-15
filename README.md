@@ -19,6 +19,7 @@ Penomoran versi Muse Hub berjalan sendiri mulai dari v1.0.0. Versi saat ini **v1
 - **Grup chat multi-akun**: beberapa akun Muse (dan API OpenAI-compatible / CLI lokal seperti Claude Code dan Codex) dalam satu grup, dengan mode paralel, review berurutan, dan relay antar-agent.
 - **Relay HP (Muse Relay)**: kendalikan akun dari HP lewat QR pairing — jalur LAN/Tailscale, atau relay Cloudflare Worker milikmu sendiri dengan enkripsi ujung-ke-ujung AES-256-GCM.
 - **Skill & plugin**: kelola `SKILL.md` dan plugin deklaratif (CSS/template/webhook, tanpa eksekusi JS dari manifest).
+- **Notifikasi & status akun**: toast Windows/macOS saat balasan selesai atau menunggu persetujuan (klik membuka akunnya), badge belum-dibaca per akun + taskbar/Dock, bisukan notifikasi per akun, urutan daftar akun manual/aktivitas terbaru, dan peringatan kuota mingguan 80%/90% sekali per siklus.
 - **Backup terenkripsi** `.musebackup` (AES-256-GCM + PBKDF2) dan sinkronisasi WebDAV terenkripsi.
 
 ## Perubahan dari upstream

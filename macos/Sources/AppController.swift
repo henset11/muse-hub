@@ -589,6 +589,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     setupMainMenu()
     setupTray()
     setupNotifications()
+    updateDockBadge()
     setupMainWindow()
     startTimers()
     setupRelayService()
@@ -944,20 +945,72 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else { return }
     let center = UNUserNotificationCenter.current()
     center.delegate = self
-    center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
   }
 
-  private func postDesktopNotification(title: String, body: String, accountId: String) {
+  private func postDesktopNotification(title: String, body: String, accountId: String, action: String = "openAccount") {
     guard store.settings.desktopNotifications,
           Bundle.main.bundleURL.pathExtension == "app",
           Bundle.main.bundleIdentifier != nil else { return }
+    if let acc = store.accounts.first(where: { $0.id == accountId }), acc.notificationsMuted { return }
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
     content.sound = .default
-    content.userInfo = ["accountId": accountId]
+    content.userInfo = ["accountId": accountId, "action": action]
+    let totalUnread = store.accounts.reduce(0) { $0 + max(0, min(99, $1.unreadCount)) }
+    if totalUnread > 0 { content.badge = NSNumber(value: totalUnread) }
     let req = UNNotificationRequest(identifier: "muse-\(accountId)-\(nowMs())", content: content, trigger: nil)
     UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+  }
+
+  /// Badge angka di ikon Dock dari total belum-dibaca semua akun.
+  private func updateDockBadge() {
+    let total = store.accounts.reduce(0) { $0 + max(0, min(99, $1.unreadCount)) }
+    NSApp.dockTile.badgeLabel = total > 0 ? String(total) : nil
+  }
+
+  /// Peringatan kuota proaktif: sekali per ambang 80/90 per siklus mingguan.
+  /// Klik notifikasi pindah ke akun kuota terlonggar.
+  private func checkQuotaWarning(accountId: String) {
+    guard let idx = store.accounts.firstIndex(where: { $0.id == accountId }),
+          let detail = store.accounts[idx].quotaDetail else { return }
+    let cycleKey: String?
+    if let reset = detail.resetAtMs, reset > 0 {
+      cycleKey = "reset:\(reset)"
+    } else if let sub = detail.planSubtext?.trimmingCharacters(in: .whitespacesAndNewlines), !sub.isEmpty {
+      cycleKey = "sub:\(sub)"
+    } else {
+      cycleKey = nil
+    }
+    var warned = (store.accounts[idx].quotaWarnedLevel == 80 || store.accounts[idx].quotaWarnedLevel == 90)
+      ? store.accounts[idx].quotaWarnedLevel : 0
+    if store.accounts[idx].quotaWarnedCycleKey != cycleKey { warned = 0 }
+    var warnLevel: Int? = nil
+    if let pctRaw = detail.planUsedPercent {
+      let pct = max(0, min(100, pctRaw))
+      if pct < 50 {
+        warned = 0
+      } else if pct >= 90 && warned < 90 {
+        warnLevel = 90; warned = 90
+      } else if pct >= 80 && warned < 80 {
+        warnLevel = 80; warned = 80
+      }
+    }
+    if store.accounts[idx].quotaWarnedCycleKey != cycleKey || store.accounts[idx].quotaWarnedLevel != warned {
+      store.accounts[idx].quotaWarnedCycleKey = cycleKey
+      store.accounts[idx].quotaWarnedLevel = warned
+      persistStore()
+    }
+    guard let level = warnLevel, !store.accounts[idx].notificationsMuted else { return }
+    let alias = store.accounts[idx].alias
+    let pct = detail.planUsedPercent ?? level
+    postDesktopNotification(
+      title: "Kuota mingguan \(alias) terpakai \(pct)%",
+      body: "Klik notifikasi ini untuk pindah ke akun dengan kuota terlonggar.",
+      accountId: accountId,
+      action: "bestQuota"
+    )
   }
 
   nonisolated func userNotificationCenter(
@@ -1121,6 +1174,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     let userInfo = response.notification.request.content.userInfo
     let revealPath = userInfo["revealFile"] as? String
     let accId = userInfo["accountId"] as? String
+    let action = userInfo["action"] as? String
     Task { @MainActor [weak self] in
       if let revealPath, FileManager.default.fileExists(atPath: revealPath) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: revealPath)])
@@ -1129,7 +1183,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       guard let self else { return }
       NSApp.activate(ignoringOtherApps: true)
       self.window?.makeKeyAndOrderFront(nil)
-      if let accId, self.store.accounts.contains(where: { $0.id == accId }) {
+      if action == "bestQuota", let best = self.bestQuotaAccount(excluding: self.activeAccountId) {
+        _ = try? await self.selectAccount(best.id)
+      } else if let accId, self.store.accounts.contains(where: { $0.id == accId }) {
         _ = try? await self.selectAccount(accId)
       }
     }
@@ -1786,6 +1842,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     }
     if changed { persistAndEmit() }
     else if transientChanged { emitSnapshot() }
+    checkQuotaWarning(accountId: accountId)
 
     if store.accounts[idx].authState == "authenticated" && store.accounts[idx].email == nil {
       scheduleSilentMetaEmailProbe(accountId: accountId, cookies: cookies)
@@ -1954,14 +2011,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
     guard prev != nextStatus else { return false }
     accountBotStates[accountId] = nextStatus
     updateTrayTooltip()
-    if allowNotify {
-      let isBackgroundOrHidden = (accountId != activeAccountId) || !NSApp.isActive || !(window?.isVisible ?? true)
-      if isBackgroundOrHidden, let alias = store.accounts.first(where: { $0.id == accountId })?.alias {
-        if prev == "working" && nextStatus == "idle" {
-          postDesktopNotification(title: "Muse 任务已完成", body: "「\(alias)」已完成回复，点击前往查看", accountId: accountId)
-        } else if nextStatus == "needs_auth" {
-          postDesktopNotification(title: "Muse 等待确认 / 批准", body: "「\(alias)」正在等待确认执行，点击前往处理", accountId: accountId)
-        }
+    let finished = prev == "working" && nextStatus == "idle"
+    let needsAuth = prev != "needs_auth" && nextStatus == "needs_auth"
+    let viewing = accountId == activeAccountId && activeSection == "accounts" && NSApp.isActive && (window?.isVisible ?? false)
+    if finished, let idx = store.accounts.firstIndex(where: { $0.id == accountId }) {
+      store.accounts[idx].lastActivityAtMs = nowMs()
+      if !viewing {
+        store.accounts[idx].unreadCount = min(99, max(0, store.accounts[idx].unreadCount) + 1)
+      } else {
+        store.accounts[idx].unreadCount = 0
+      }
+      persistStore()
+      updateDockBadge()
+    }
+    if allowNotify && !viewing, let alias = store.accounts.first(where: { $0.id == accountId })?.alias {
+      if finished {
+        postDesktopNotification(title: "Muse selesai membalas", body: "\u{201c}\(alias)\u{201d} selesai membalas. Klik untuk membuka akun itu.", accountId: accountId)
+      } else if needsAuth {
+        postDesktopNotification(title: "Muse menunggu persetujuan", body: "\u{201c}\(alias)\u{201d} menunggu konfirmasi / persetujuan. Klik untuk menangani.", accountId: accountId)
       }
     }
     return true
@@ -2076,6 +2143,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
 
   func selectAccount(_ accountId: String) async throws -> ManagerSnapshot {
     guard let acc = store.accounts.first(where: { $0.id == accountId }) else { throw AppError("账号不存在") }
+    if let idx = store.accounts.firstIndex(where: { $0.id == accountId }) {
+      store.accounts[idx].unreadCount = 0
+      store.accounts[idx].lastActivityAtMs = nowMs()
+    }
+    updateDockBadge()
     activeAccountId = accountId
     store.lastActiveAccountId = accountId
     activeSection = "accounts"
@@ -2523,6 +2595,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       notice = store.accounts[idx].pinned ? "已置顶账号「\(store.accounts[idx].alias)」" : "已取消置顶「\(store.accounts[idx].alias)」"
       return try toJsonObj(persistAndEmit())
 
+    case "toggleAccountMute":
+      guard let id = args.first as? String,
+            let idx = store.accounts.firstIndex(where: { $0.id == id }) else { throw AppError("账号不存在") }
+      store.accounts[idx].notificationsMuted.toggle()
+      return try toJsonObj(persistAndEmit())
+
     case "reloadActiveMuse":
       if let id = activeAccountId { warmPool[id]?.webView.reload() }
       return true
@@ -2938,6 +3016,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
       notice = keep ? "已开启新话题（保留共享上下文）" : "已开启新话题"
       return try toJsonObj(persistAndEmit())
 
+    case "resetGroupThreadBindings":
+      guard let gid = args.first as? String, let idx = store.groupChats.firstIndex(where: { $0.id == gid }) else { throw AppError("群聊不存在") }
+      store.groupChats[idx].threadBindings = []
+      groupContextSynced = groupContextSynced.filter { !$0.key.hasPrefix("\(gid)|") }
+      notice = "Ikatan percakapan grup dikosongkan; kiriman berikutnya membuka percakapan segar di tiap akun"
+      return try toJsonObj(persistAndEmit())
+
     case "sendGroupMessage":
       let p = (args.first as? [String: Any]) ?? [:]
       guard let gid = p["groupId"] as? String else { throw AppError("缺少群聊 ID") }
@@ -3279,6 +3364,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, WK
         }
       }
       if let dn = p["desktopNotifications"] as? Bool { store.settings.desktopNotifications = dn }
+      if let mode = p["accountSortMode"] as? String { store.settings.accountSortMode = mode == "activity" ? "activity" : "manual" }
       if let iv = p["silentSyncIntervalMins"] as? Int { store.settings.silentSyncIntervalMins = max(0, min(120, iv)) }
       if let acu = p["autoCheckUpdates"] as? Bool { store.settings.autoCheckUpdates = acu }
       restartSilentSyncTimer()

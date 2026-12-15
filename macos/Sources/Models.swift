@@ -18,6 +18,7 @@ struct QuotaDetail: Codable, Equatable {
   var extraValue: String?
   var extraSubtext: String?
   var extraUsedPercent: Int?
+  var resetAtMs: Int64?
 }
 
 struct MuseAccountRecord: Codable, Equatable {
@@ -41,11 +42,17 @@ struct MuseAccountRecord: Codable, Equatable {
   var pinned: Bool = false
   var tags: [String] = []
   var emailLocked: Bool = false
+  var notificationsMuted: Bool = false
+  var unreadCount: Int = 0
+  var lastActivityAtMs: Int64?
+  var quotaWarnedCycleKey: String?
+  var quotaWarnedLevel: Int = 0
 
   enum CodingKeys: String, CodingKey {
     case id, alias, email, displayName, note, createdAtMs, autoAlias, proxyUrl, timezone
     case avatarUrl, quotaText, quotaPercent, quotaDetail, authState, cookieExpiresAtMs
     case cookieSessionOnly, lastSyncedAtMs, pinned, tags, emailLocked
+    case notificationsMuted, unreadCount, lastActivityAtMs, quotaWarnedCycleKey, quotaWarnedLevel
   }
 
   init(
@@ -53,7 +60,9 @@ struct MuseAccountRecord: Codable, Equatable {
     createdAtMs: Int64, autoAlias: Bool, proxyUrl: String?, timezone: String?,
     avatarUrl: String?, quotaText: String?, quotaPercent: Int?, quotaDetail: QuotaDetail?,
     authState: String, cookieExpiresAtMs: Int64?, cookieSessionOnly: Bool, lastSyncedAtMs: Int64?,
-    pinned: Bool = false, tags: [String] = [], emailLocked: Bool = false
+    pinned: Bool = false, tags: [String] = [], emailLocked: Bool = false,
+    notificationsMuted: Bool = false, unreadCount: Int = 0, lastActivityAtMs: Int64? = nil,
+    quotaWarnedCycleKey: String? = nil, quotaWarnedLevel: Int = 0
   ) {
     self.id = id; self.alias = alias; self.email = email; self.displayName = displayName
     self.note = note; self.createdAtMs = createdAtMs; self.autoAlias = autoAlias
@@ -62,6 +71,9 @@ struct MuseAccountRecord: Codable, Equatable {
     self.authState = authState; self.cookieExpiresAtMs = cookieExpiresAtMs
     self.cookieSessionOnly = cookieSessionOnly; self.lastSyncedAtMs = lastSyncedAtMs
     self.pinned = pinned; self.tags = tags; self.emailLocked = emailLocked
+    self.notificationsMuted = notificationsMuted; self.unreadCount = unreadCount
+    self.lastActivityAtMs = lastActivityAtMs
+    self.quotaWarnedCycleKey = quotaWarnedCycleKey; self.quotaWarnedLevel = quotaWarnedLevel
   }
 
   init(from decoder: Decoder) throws {
@@ -86,6 +98,11 @@ struct MuseAccountRecord: Codable, Equatable {
     pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     emailLocked = try c.decodeIfPresent(Bool.self, forKey: .emailLocked) ?? false
+    notificationsMuted = try c.decodeIfPresent(Bool.self, forKey: .notificationsMuted) ?? false
+    unreadCount = try c.decodeIfPresent(Int.self, forKey: .unreadCount) ?? 0
+    lastActivityAtMs = try c.decodeIfPresent(Int64.self, forKey: .lastActivityAtMs)
+    quotaWarnedCycleKey = try c.decodeIfPresent(String.self, forKey: .quotaWarnedCycleKey)
+    quotaWarnedLevel = try c.decodeIfPresent(Int.self, forKey: .quotaWarnedLevel) ?? 0
   }
 }
 
@@ -537,6 +554,7 @@ struct AppSettings: Codable, Equatable {
   var sameProxyWarmLimit: Int = 2
   var pauseBackgroundConnections: Bool = true
   var desktopNotifications: Bool = true
+  var accountSortMode: String = "manual"
   var silentSyncIntervalMins: Int
   var skillsWatchDir: String
   var webdav: WebDavConfig
@@ -545,7 +563,7 @@ struct AppSettings: Codable, Equatable {
 
   enum CodingKeys: String, CodingKey {
     case theme, minimizeToTray, globalShortcut, autoApprove, isolateSameProxyKeepAlive
-    case sameProxyWarmLimit, pauseBackgroundConnections, desktopNotifications
+    case sameProxyWarmLimit, pauseBackgroundConnections, desktopNotifications, accountSortMode
     case silentSyncIntervalMins, skillsWatchDir, webdav, autoCheckUpdates, relay
   }
 
@@ -558,6 +576,7 @@ struct AppSettings: Codable, Equatable {
     sameProxyWarmLimit: Int = 2,
     pauseBackgroundConnections: Bool = true,
     desktopNotifications: Bool = true,
+    accountSortMode: String = "manual",
     silentSyncIntervalMins: Int,
     skillsWatchDir: String,
     webdav: WebDavConfig,
@@ -572,6 +591,7 @@ struct AppSettings: Codable, Equatable {
     self.sameProxyWarmLimit = sameProxyWarmLimit
     self.pauseBackgroundConnections = pauseBackgroundConnections
     self.desktopNotifications = desktopNotifications
+    self.accountSortMode = accountSortMode
     self.silentSyncIntervalMins = silentSyncIntervalMins
     self.skillsWatchDir = skillsWatchDir
     self.webdav = webdav
@@ -590,6 +610,7 @@ struct AppSettings: Codable, Equatable {
     sameProxyWarmLimit = try c.decodeIfPresent(Int.self, forKey: .sameProxyWarmLimit) ?? (iso ? 1 : 2)
     pauseBackgroundConnections = try c.decodeIfPresent(Bool.self, forKey: .pauseBackgroundConnections) ?? true
     desktopNotifications = try c.decodeIfPresent(Bool.self, forKey: .desktopNotifications) ?? true
+    accountSortMode = try c.decodeIfPresent(String.self, forKey: .accountSortMode) ?? "manual"
     silentSyncIntervalMins = try c.decodeIfPresent(Int.self, forKey: .silentSyncIntervalMins) ?? 15
     skillsWatchDir = try c.decodeIfPresent(String.self, forKey: .skillsWatchDir) ?? ""
     webdav = try c.decodeIfPresent(WebDavConfig.self, forKey: .webdav) ?? WebDavConfig(url: "", username: "", password: "", filename: "muse-switcher-sync.musebackup")

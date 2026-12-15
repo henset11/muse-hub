@@ -41,6 +41,25 @@ untuk berpindah konteks antar-proyek.
   ter-merge saat impor backup / sinkronisasi WebDAV, sama seperti
   koleksi lain. Data lama tanpa workspace tetap terbaca seperti biasa.
 
+## Juga baru di v1.1.0
+
+- **Notifikasi Windows + badge belum-dibaca.** Saat balasan akun selesai
+  atau menunggu persetujuan di latar, Windows menampilkan toast; klik
+  toast membuka akun itu. Jumlah balasan selesai yang belum dilihat
+  tampil sebagai badge di kartu akun dan ikon taskbar (macOS: Dock),
+  dan tiap akun bisa dibisukan notifikasinya sendiri.
+- **Urutan akun mengikuti aktivitas.** Pilihan urutan manual atau
+  aktivitas terbaru di sidebar akun (akun tersemat tetap di atas),
+  lengkap dengan status sekilas: sedang menjawab, menunggu otorisasi,
+  perlu login, atau diam.
+- **Peringatan kuota proaktif.** Notifikasi saat kuota mingguan akun
+  mencapai 80% dan 90%, masing-masing sekali per siklus; kliknya
+  pindah ke akun dengan kuota terlonggar.
+- **Ikatan percakapan grup terlihat.** Di halaman grup, status terikat
+  atau belum per akun anggota tampil, dan tombol "Mulai ruang baru"
+  mengosongkan ikatan itu saja (riwayat grup tetap) agar kiriman
+  berikutnya membuka percakapan segar di tiap akun.
+
 ## Keamanan & batasan yang disengaja
 
 - Aktivasi workspace **tidak pernah menjalankan apa pun**: tidak ada

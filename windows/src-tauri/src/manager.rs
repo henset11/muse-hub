@@ -1,3 +1,4 @@
+use crate::activity;
 use crate::crypto_backup::{
   decrypt_backup_envelope, encrypt_backup_payload, extract_email_hint_from_cookies,
   format_cookies_export, is_muse_allowed_cookie_domain, normalize_account_proxy,
@@ -25,6 +26,7 @@ use crate::models::{
   WebDavConfig,
 };
 use crate::muse_scripts;
+use crate::notify::{self, ToastAction};
 use crate::updater::{download_and_launch_windows_installer, fetch_latest_github_release};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -948,6 +950,178 @@ impl AppManager {
     }
   }
 
+  fn total_unread_locked(st: &InnerState) -> i32 {
+    st.store.accounts.iter().map(|a| a.unread_count.clamp(0, 99)).sum()
+  }
+
+  async fn refresh_taskbar_badge(&self, app: &AppHandle) {
+    let total = {
+      let st = self.inner.lock().await;
+      Self::total_unread_locked(&st)
+    };
+    notify::update_taskbar_badge(app, total);
+  }
+
+  /// Pengguna benar-benar sedang melihat akun ini (jendela tampil+fokus,
+  /// section akun, tanpa modal). Dipakai menekan notifikasi/unread.
+  async fn is_viewing_account(&self, app: &AppHandle, account_id: &str) -> bool {
+    let window_visible = app
+      .get_window("main")
+      .map(|w| {
+        w.is_visible().unwrap_or(false)
+          && w.is_focused().unwrap_or(false)
+          && !w.is_minimized().unwrap_or(false)
+      })
+      .unwrap_or(false);
+    if !window_visible {
+      return false;
+    }
+    let st = self.inner.lock().await;
+    st.active_account_id.as_deref() == Some(account_id)
+      && st.active_section == "accounts"
+      && !st.modal_open
+  }
+
+  /// Buka akun (jalur bersama selectAccount + klik toast): reset unread,
+  /// catat aktivitas, perbarui badge taskbar.
+  pub async fn open_account(&self, app: &AppHandle, account_id: &str) -> Result<ManagerSnapshot, String> {
+    {
+      let mut st = self.inner.lock().await;
+      let idx = st
+        .store
+        .accounts
+        .iter()
+        .position(|a| a.id == account_id)
+        .ok_or("Akun tidak ada")?;
+      st.store.accounts[idx].unread_count = 0;
+      st.store.accounts[idx].last_activity_at_ms = Some(now_ms());
+      st.active_account_id = Some(account_id.to_string());
+      st.store.last_active_account_id = Some(account_id.to_string());
+      st.active_section = "accounts".into();
+    }
+    let _ = self.ensure_account_view(app, account_id, true).await;
+    let snap = self.persist_and_emit(app).await;
+    self.refresh_taskbar_badge(app).await;
+    Ok(snap)
+  }
+
+  pub async fn switch_to_best_quota(&self, app: &AppHandle) -> Result<ManagerSnapshot, String> {
+    let best_id = {
+      let st = self.inner.lock().await;
+      self.pick_best_quota_locked(&st, st.active_account_id.as_deref())
+    };
+    let target = best_id.ok_or("Belum ada akun lain yang tersedia")?;
+    {
+      let mut st = self.inner.lock().await;
+      st.notice = Some("Otomatis beralih ke akun dengan kuota terbanyak".into());
+    }
+    self.open_account(app, &target).await
+  }
+
+  /// Transisi status bot: catat aktivitas/unread dan kirim toast bila perlu.
+  /// Pemicu sama dengan macOS: working->idle (selesai) dan *->needs_auth
+  /// (menunggu persetujuan), hanya bila akun tidak sedang dilihat.
+  async fn handle_bot_transition(
+    &self,
+    app: &AppHandle,
+    account_id: &str,
+    prev: Option<String>,
+    next: &str,
+  ) {
+    let finished = activity::is_reply_finished(prev.as_deref(), next);
+    let needs_auth = activity::is_needs_auth(prev.as_deref(), next);
+    if !finished && !needs_auth {
+      return;
+    }
+    let viewing = self.is_viewing_account(app, account_id).await;
+    let toast = {
+      let mut st = self.inner.lock().await;
+      let Some(idx) = st.store.accounts.iter().position(|a| a.id == account_id) else {
+        return;
+      };
+      if finished {
+        st.store.accounts[idx].last_activity_at_ms = Some(now_ms());
+        st.store.accounts[idx].unread_count = activity::next_unread_count(
+          st.store.accounts[idx].unread_count,
+          prev.as_deref(),
+          next,
+          viewing,
+        );
+      }
+      let alias = st.store.accounts[idx].alias.clone();
+      let muted = st.store.accounts[idx].notifications_muted;
+      if viewing || muted || !st.store.settings.desktop_notifications {
+        None
+      } else if finished {
+        Some((
+          "Muse selesai membalas".to_string(),
+          format!("\u{201c}{alias}\u{201d} selesai membalas. Klik untuk membuka akun itu."),
+        ))
+      } else {
+        Some((
+          "Muse menunggu persetujuan".to_string(),
+          format!("\u{201c}{alias}\u{201d} menunggu konfirmasi / persetujuan. Klik untuk menangani."),
+        ))
+      }
+    };
+    if finished {
+      self.persist_and_emit(app).await;
+      self.refresh_taskbar_badge(app).await;
+    }
+    if let Some((title, body)) = toast {
+      notify::show_toast(app, &title, &body, ToastAction::OpenAccount(account_id.to_string()));
+    }
+  }
+
+  /// Peringatan kuota proaktif sesudah detail kuota akun diperbarui:
+  /// toast sekali per ambang (80/90) per siklus, klik = pindah akun longgar.
+  async fn check_quota_warning(&self, app: &AppHandle, account_id: &str) {
+    let toast = {
+      let mut st = self.inner.lock().await;
+      let Some(idx) = st.store.accounts.iter().position(|a| a.id == account_id) else {
+        return;
+      };
+      let Some(detail) = st.store.accounts[idx].quota_detail.clone() else {
+        return;
+      };
+      let cycle = activity::quota_cycle_key(detail.reset_at_ms, detail.plan_subtext.as_deref());
+      let decision = activity::quota_warning_decision(
+        detail.plan_used_percent,
+        cycle.as_deref(),
+        st.store.accounts[idx].quota_warned_cycle_key.as_deref(),
+        st.store.accounts[idx].quota_warned_level,
+      );
+      let marker_changed = st.store.accounts[idx].quota_warned_cycle_key != decision.next_cycle_key
+        || st.store.accounts[idx].quota_warned_level != decision.next_warned_level;
+      st.store.accounts[idx].quota_warned_cycle_key = decision.next_cycle_key.clone();
+      st.store.accounts[idx].quota_warned_level = decision.next_warned_level;
+      if marker_changed {
+        Self::persist_locked(&mut st);
+      }
+      let Some(level) = decision.warn_level else {
+        return;
+      };
+      if st.store.accounts[idx].notifications_muted || !st.store.settings.desktop_notifications {
+        return;
+      }
+      let alias = st.store.accounts[idx].alias.clone();
+      let pct = detail.plan_used_percent.unwrap_or(level);
+      Some((
+        format!("Kuota mingguan {alias} terpakai {pct}%"),
+        "Klik notifikasi ini untuk pindah ke akun dengan kuota terlonggar.".to_string(),
+      ))
+    };
+    if let Some((title, body)) = toast {
+      // Toast bisa senyap di build dev; notice di UI jadi cadangan yang terlihat.
+      if !notify::show_toast(app, &title, &body, ToastAction::BestQuotaAccount) {
+        let mut st = self.inner.lock().await;
+        st.notice = Some(format!("{title}. Gunakan tombol Kuota Terbesar untuk pindah akun."));
+        drop(st);
+        self.emit_snapshot(app).await;
+      }
+    }
+  }
+
   pub async fn probe_account_view(&self, app: &AppHandle, account_id: &str) {
     let label = {
       let st = self.inner.lock().await;
@@ -964,6 +1138,8 @@ impl AppManager {
     };
 
     let mut changed = false;
+    let mut bot_transition: Option<(Option<String>, String)> = None;
+    let mut quota_updated = false;
     {
       let mut st = self.inner.lock().await;
       let Some(idx) = st.store.accounts.iter().position(|a| a.id == account_id) else {
@@ -986,7 +1162,9 @@ impl AppManager {
         .and_then(|v| v.as_str())
         .unwrap_or("idle");
       if st.account_bot_states.get(account_id).map(String::as_str) != Some(bot_status) {
+        let prev = st.account_bot_states.get(account_id).cloned();
         st.account_bot_states.insert(account_id.into(), bot_status.into());
+        bot_transition = Some((prev, bot_status.to_string()));
         changed = true;
       }
 
@@ -1057,6 +1235,7 @@ impl AppManager {
               obj.get("quotaPct").and_then(|v| v.as_i64()).map(|n| n as i32);
             st.store.accounts[idx].quota_detail = Some(qd);
             st.store.accounts[idx].last_synced_at_ms = Some(now_ms());
+            quota_updated = true;
             changed = true;
           }
         }
@@ -1065,6 +1244,13 @@ impl AppManager {
     if changed {
       self.persist_and_emit(app).await;
     }
+    if let Some((prev, next)) = bot_transition {
+      self.handle_bot_transition(app, account_id, prev, &next).await;
+    }
+    let _ = quota_updated;
+    // Dicek tiap probe (penanda siklus mencegah pengulangan), agar kuota
+    // yang sudah menipis sejak aplikasi dibuka tetap diperingatkan sekali.
+    self.check_quota_warning(app, account_id).await;
   }
 
   pub async fn probe_background_bot_status(&self, app: &AppHandle, account_id: &str) {
@@ -1082,17 +1268,19 @@ impl AppManager {
       return;
     };
     let Some(status) = val.as_str() else { return };
-    let changed = {
+    let transition = {
       let mut st = self.inner.lock().await;
       if st.account_bot_states.get(account_id).map(String::as_str) != Some(status) {
+        let prev = st.account_bot_states.get(account_id).cloned();
         st.account_bot_states.insert(account_id.into(), status.into());
-        true
+        Some(prev)
       } else {
-        false
+        None
       }
     };
-    if changed {
+    if let Some(prev) = transition {
       self.emit_snapshot(app).await;
+      self.handle_bot_transition(app, account_id, prev, status).await;
     }
   }
 
@@ -1104,6 +1292,7 @@ impl AppManager {
     if let Some(aid) = active {
       let _ = self.ensure_account_view(app, &aid, true).await;
     }
+    self.refresh_taskbar_badge(app).await;
     if relay_cfg.enabled {
       crate::relay::apply_relay_config(Arc::clone(self), app.clone(), relay_cfg);
     }
@@ -1390,6 +1579,11 @@ impl AppManager {
             pinned,
             tags,
             email_locked: false,
+            notifications_muted: false,
+            unread_count: 0,
+            last_activity_at_ms: None,
+            quota_warned_cycle_key: None,
+            quota_warned_level: 0,
           });
           st.active_account_id = Some(id.clone());
           st.store.last_active_account_id = Some(id.clone());
@@ -1406,17 +1600,8 @@ impl AppManager {
 
       "selectAccount" => {
         let id = arg0.as_str().ok_or("ID akun tidak disertakan")?.to_string();
-        {
-          let mut st = self.inner.lock().await;
-          if !st.store.accounts.iter().any(|a| a.id == id) {
-            return Err("Akun tidak ada".into());
-          }
-          st.active_account_id = Some(id.clone());
-          st.store.last_active_account_id = Some(id.clone());
-          st.active_section = "accounts".into();
-        }
-        let _ = self.ensure_account_view(app, &id, true).await;
-        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+        let snap = self.open_account(app, &id).await?;
+        Ok(serde_json::to_value(snap).unwrap())
       }
 
       "updateAccount" => {
@@ -1511,6 +1696,17 @@ impl AppManager {
           let mut st = self.inner.lock().await;
           if let Some(a) = st.store.accounts.iter_mut().find(|a| a.id == id) {
             a.pinned = !a.pinned;
+          }
+        }
+        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
+      "toggleAccountMute" => {
+        let id = arg0.as_str().ok_or("ID akun tidak disertakan")?;
+        {
+          let mut st = self.inner.lock().await;
+          if let Some(a) = st.store.accounts.iter_mut().find(|a| a.id == id) {
+            a.notifications_muted = !a.notifications_muted;
           }
         }
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
@@ -1689,22 +1885,8 @@ impl AppManager {
       }
 
       "switchToBestQuotaAccount" => {
-        let best_id = {
-          let st = self.inner.lock().await;
-          self.pick_best_quota_locked(&st, st.active_account_id.as_deref())
-        };
-        let Some(target) = best_id else {
-          return Err("Belum ada akun lain yang tersedia".into());
-        };
-        {
-          let mut st = self.inner.lock().await;
-          st.active_account_id = Some(target.clone());
-          st.store.last_active_account_id = Some(target.clone());
-          st.active_section = "accounts".into();
-          st.notice = Some("Otomatis beralih ke akun dengan kuota terbanyak".into());
-        }
-        let _ = self.ensure_account_view(app, &target, true).await;
-        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+        let snap = self.switch_to_best_quota(app).await?;
+        Ok(serde_json::to_value(snap).unwrap())
       }
 
       "continueConversationOnBestAccount" => {
@@ -2438,6 +2620,18 @@ impl AppManager {
         Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
       }
 
+      "resetGroupThreadBindings" => {
+        let gid = arg0.as_str().ok_or("ID chat grup tidak disertakan")?;
+        {
+          let mut st = self.inner.lock().await;
+          let g = st.store.group_chats.iter_mut().find(|x| x.id == gid).ok_or("Chat grup tidak ada")?;
+          g.thread_bindings.clear();
+          st.group_context_synced.retain(|k, _| !k.starts_with(&format!("{gid}|")));
+          st.notice = Some("Ikatan percakapan grup dikosongkan; kiriman berikutnya membuka percakapan segar di tiap akun".into());
+        }
+        Ok(serde_json::to_value(self.persist_and_emit(app).await).unwrap())
+      }
+
       "sendGroupMessage" => {
         let gid = arg0.get("groupId").and_then(|v| v.as_str()).ok_or("groupId tidak disertakan")?.to_string();
         let content = arg0.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -2869,6 +3063,10 @@ impl AppManager {
           if let Some(dn) = arg0.get("desktopNotifications").and_then(|v| v.as_bool()) {
             st.store.settings.desktop_notifications = dn;
           }
+          if let Some(mode) = arg0.get("accountSortMode").and_then(|v| v.as_str()) {
+            st.store.settings.account_sort_mode =
+              if mode == "activity" { "activity".into() } else { "manual".into() };
+          }
           if let Some(iv) = arg0.get("silentSyncIntervalMins").and_then(|v| v.as_i64()) {
             st.store.settings.silent_sync_interval_mins = iv.clamp(0, 120) as i32;
           }
@@ -3020,6 +3218,11 @@ impl AppManager {
                 pinned: false,
                 tags: vec![],
                 email_locked: false,
+                notifications_muted: false,
+                unread_count: 0,
+                last_activity_at_ms: None,
+                quota_warned_cycle_key: None,
+                quota_warned_level: 0,
               });
             }
             if st.active_account_id.is_none() {

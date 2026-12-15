@@ -1,5 +1,6 @@
 import qrcode from "qrcode-generator";
 import { formatRemainingExpiry } from "../shared/quota";
+import { boundMemberKeys, sortAccountsForList } from "../shared/account-activity";
 import { BUILTIN_SKILL_PRESETS, SAMPLE_CUSTOM_PLUGIN_MANIFEST } from "../shared/skills-plugins";
 import {
   filterQuickPromptsForWorkspace,
@@ -875,6 +876,11 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
             ? `<span class="compact-warm-pill" title="Sudah disiapkan di latar, klik untuk ganti instan">Instan</span>`
             : "";
     const pinBadge = acc.pinned ? `<span class="acc-pin-badge" title="Disematkan">${ICO.pin}</span>` : "";
+    const unread = Math.max(0, Math.floor(acc.unreadCount || 0));
+    const unreadBadge = unread > 0 && !isActive
+      ? `<span class="acc-unread-badge" title="${unread} balasan selesai belum dilihat">${unread > 99 ? "99+" : unread}</span>`
+      : "";
+    const muteBtn = `<button class="icon-op ${acc.notificationsMuted ? "active" : ""}" data-mute-account="${esc(acc.id)}" title="${acc.notificationsMuted ? bi("Nyalakan notifikasi akun ini", "Unmute this account") : bi("Bisukan notifikasi akun ini", "Mute this account")}">${acc.notificationsMuted ? ICO.bellOff : ICO.bell}</button>`;
     const tagPills =
       acc.tags && acc.tags.length > 0
         ? `<div class="acc-tag-row compact">${acc.tags.slice(0, 3).map((t) => `<span class="acc-tag-pill">${esc(t)}</span>`).join("")}</div>`
@@ -893,6 +899,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
             <div class="acc-name-row">
               ${pinBadge}
               <span class="acc-name">${esc(acc.alias)}</span>
+              ${unreadBadge}
               ${warmPill}
               <span class="compact-expiry ${expiry.tone}">${esc(compactExpiry)}</span>
               ${idx < 9 ? `<span class="kbd">${modKeyLabel()}${idx + 1}</span>` : ""}
@@ -915,6 +922,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
           </div>
           <div class="compact-hover-ops" data-stop-prop="1">
             <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "Lepas sematan" : "Sematkan akun"}">${ICO.pin}</button>
+            ${muteBtn}
             <button class="icon-op" data-edit-account="${esc(acc.id)}" title="Konfigurasi akun">${ICO.sliders}</button>
             <button class="icon-op danger" data-delete-account="${esc(acc.id)}" title="Hapus akun">${ICO.trash}</button>
           </div>
@@ -948,7 +956,8 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
       <div class="acc-meta-row">
         ${acc.authState !== "logged_out" ? `<span class="badge ${expiry.tone}">${esc(expiry.text)}</span>` : `<span class="badge danger">Belum login</span>`}
         ${acc.proxyUrl ? `<span class="badge muted" title="${esc(acc.proxyUrl)}">Proxy khusus</span>` : ""}
-        ${botState === "working" ? `<span class="badge">Bekerja</span>` : botState === "needs_auth" ? `<span class="badge warn">Menunggu otorisasi</span>` : isWarm ? `<span class="badge ok">Online</span>` : ""}
+        ${botState === "working" ? `<span class="badge">${bi("Sedang menjawab", "Replying")}</span>` : botState === "needs_auth" ? `<span class="badge warn">${bi("Menunggu otorisasi", "Waiting for approval")}</span>` : acc.authState === "logged_out" ? `<span class="badge danger">${bi("Perlu login", "Needs sign-in")}</span>` : isWarm ? `<span class="badge ok">Online</span>` : `<span class="badge muted">${bi("Diam", "Idle")}</span>`}
+        ${acc.notificationsMuted ? `<span class="badge muted">${bi("Notifikasi dibisukan", "Notifications muted")}</span>` : ""}
         ${isSyncing ? `<span class="badge muted">Menyinkronkan</span>` : ""}
         ${(acc.tags || []).map((t) => `<span class="acc-tag-pill">${esc(t)}</span>`).join("")}
       </div>
@@ -957,6 +966,7 @@ function renderAccountCard(acc: MuseAccountRecord, idx: number): string {
         <button class="btn xs ghost" data-edit-account="${esc(acc.id)}" title="Pengaturan akun / tag / proxy">${ICO.sliders} Konfigurasi</button>
         <div class="spacer"></div>
         <button class="icon-op ${acc.pinned ? "active" : ""}" data-pin-account="${esc(acc.id)}" title="${acc.pinned ? "Lepas sematan" : "Sematkan akun"}">${ICO.pin}</button>
+        <button class="icon-op ${acc.notificationsMuted ? "active" : ""}" data-mute-account="${esc(acc.id)}" title="${acc.notificationsMuted ? bi("Nyalakan notifikasi akun ini", "Unmute this account") : bi("Bisukan notifikasi akun ini", "Mute this account")}">${acc.notificationsMuted ? ICO.bellOff : ICO.bell}</button>
         <button class="icon-op" data-copy-cookie="${esc(acc.id)}" title="Salin Cookie (Netscape)">${ICO.cookie}</button>
         <button class="icon-op" data-meta-center="${esc(acc.id)}" title="Buka Pusat Akun Meta untuk mengenali email">${ICO.mail}</button>
         <button class="icon-op" data-clear-account="${esc(acc.id)}" title="Bersihkan kontainer dan login ulang">${ICO.logout}</button>
@@ -1171,7 +1181,12 @@ function renderSidebar(): string {
           (acc.tags || []).some((t) => t.toLowerCase().includes(q))
         );
       })
-     .sort((a, b) => Number(Boolean(b.acc.pinned)) - Number(Boolean(a.acc.pinned)) || a.idx - b.idx);
+     .sort((a, b) => a.idx - b.idx);
+    const sortMode = snapshot.settings.accountSortMode === "activity" ? "activity" : "manual";
+    const orderedFiltered = sortAccountsForList(filtered.map((f) => f.acc), sortMode).map((acc) => ({
+      acc,
+      idx: snapshot!.accounts.findIndex((a) => a.id === acc.id),
+    }));
 
     const tagBarHtml =
       allTags.length > 0
@@ -1186,7 +1201,7 @@ function renderSidebar(): string {
         ? `<div class="hint-text" style="padding:18px 8px;text-align:center">Belum ada akun Muse.<br/>Klik “Tambah Akun” di kanan atas untuk memulai.</div>`
         : filtered.length === 0
           ? `<div class="hint-text" style="padding:16px 8px;text-align:center">Tidak ada akun yang cocok.</div>`
-          : filtered.map(({ acc, idx }) => renderAccountCard(acc, idx)).join("");
+          : orderedFiltered.map(({ acc, idx }) => renderAccountCard(acc, idx)).join("");
 
     const bgPendingAuth = snapshot.accounts.filter(
       (a) =>
@@ -1214,6 +1229,13 @@ function renderSidebar(): string {
             <input class="search-input" id="account-search-input" placeholder="Filter akun / email / tag…" value="${esc(accountSearch)}" />
           </div>
           <button class="icon-op" id="btn-refresh-all" title="Segarkan kuota semua akun">${ICO.refresh}</button>
+        </div>
+        <div class="account-sort-row">
+          <label for="account-sort-mode">${bi("Urutan akun", "Account order")}</label>
+          <select id="account-sort-mode" class="select">
+            <option value="manual" ${sortMode === "manual" ? "selected" : ""}>${bi("Manual", "Manual")}</option>
+            <option value="activity" ${sortMode === "activity" ? "selected" : ""}>${bi("Aktivitas terbaru", "Recent activity")}</option>
+          </select>
         </div>
         ${tagBarHtml}
         ${pendingAuthBanner}
@@ -1461,6 +1483,18 @@ function renderGroupStage(): string {
   }
 
   const membersList = g.members.map((m) => ({ key: m, name: resolveMemberName(m) }));
+  const boundKeys = boundMemberKeys(g.threadBindings);
+  const museMembers = membersList.filter((m) => m.key.kind === "muse");
+  const threadBindingBar = museMembers.length > 0 ? `
+        <div class="thread-binding-bar">
+          <span class="thread-binding-title">${bi("Percakapan grup per akun", "Group conversation per account")}</span>
+          ${museMembers.map((m) => {
+            const bound = boundKeys.has(memberId(m.key));
+            return `<span class="badge ${bound ? "ok" : "muted"}" title="${bound ? bi("Sudah terikat ke percakapan khusus grup ini", "Bound to this group's dedicated conversation") : bi("Belum terikat; kiriman berikutnya membuka percakapan khusus", "Not bound yet; next send opens a dedicated conversation")}">${esc(m.name)} · ${bound ? bi("terikat", "bound") : bi("belum terikat", "not bound")}</span>`;
+          }).join("")}
+          <div class="spacer"></div>
+          <button class="btn xs" id="btn-group-reset-threads" ${boundKeys.size === 0 ? "disabled" : ""} title="${bi("Kosongkan ikatan percakapan grup ini saja; riwayat grup tetap tersimpan", "Clear only this group's conversation bindings; group history is kept")}">${bi("Mulai ruang baru", "Start a fresh room")}</button>
+        </div>` : "";
   const isAllSelected = selectedGroupTargets.length === 0 && selectedAutoChannels.length === 0;
   const hasMuseMember = g.members.some((m) => m.kind === "muse");
 
@@ -1555,6 +1589,7 @@ function renderGroupStage(): string {
           </button>
         </div>
 
+        ${threadBindingBar}
         <div class="chat-feed" id="chat-feed">${messagesHtml}</div>
 
         <div class="chat-composer">
@@ -3720,6 +3755,17 @@ function bindEvents(): void {
     };
   });
 
+  document.querySelectorAll<HTMLElement>("[data-mute-account]").forEach((el) => {
+    el.onclick = () => {
+      void runAction(() => api.toggleAccountMute(el.dataset.muteAccount!));
+    };
+  });
+
+  document.getElementById("account-sort-mode")?.addEventListener("change", (e) => {
+    const mode = (e.target as HTMLSelectElement).value === "activity" ? "activity" : "manual";
+    void runAction(() => api.updateSettings({ accountSortMode: mode }));
+  });
+
   document.querySelectorAll<HTMLElement>("[data-edit-account]").forEach((el) => {
     el.onclick = () => {
       const acc = snapshot?.accounts.find((a) => a.id === el.dataset.editAccount);
@@ -3988,6 +4034,19 @@ function bindEvents(): void {
   document.getElementById("btn-group-pin-round")?.addEventListener("click", () => {
     const g = getActiveGroup();
     if (g) void runAction(() => api.pinLatestRoundConclusion(g.id));
+  });
+
+  document.getElementById("btn-group-reset-threads")?.addEventListener("click", () => {
+    const g = getActiveGroup();
+    if (!g) return;
+    if (!confirm(bi(
+      "Mulai ruang baru? Ikatan percakapan khusus grup ini dikosongkan, jadi kiriman berikutnya membuka percakapan segar di tiap akun anggota. Riwayat grup di sini tetap tersimpan dan percakapan lama di akun tidak dihapus.",
+      "Start a fresh room? This group's dedicated-conversation bindings are cleared, so the next send opens a fresh conversation in each member account. Group history here is kept and old account conversations are not deleted."
+    ))) return;
+    void runAction(
+      () => api.resetGroupThreadBindings(g.id),
+      bi("Ikatan percakapan grup dikosongkan", "Group conversation bindings cleared")
+    );
   });
 
   document.getElementById("btn-group-new-topic")?.addEventListener("click", () => {

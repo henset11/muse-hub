@@ -22,6 +22,8 @@ pub struct QuotaDetail {
   pub extra_value: Option<String>,
   pub extra_subtext: Option<String>,
   pub extra_used_percent: Option<i32>,
+  #[serde(default)]
+  pub reset_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +57,20 @@ pub struct MuseAccountRecord {
   pub tags: Vec<String>,
   #[serde(default)]
   pub email_locked: bool,
+  /// Bisukan notifikasi desktop untuk akun ini.
+  #[serde(default)]
+  pub notifications_muted: bool,
+  /// Balasan selesai yang belum dilihat (reset saat akun dibuka).
+  #[serde(default)]
+  pub unread_count: i32,
+  /// Aktivitas terakhir (dibuka / balasan selesai) untuk urutan aktivitas.
+  #[serde(default)]
+  pub last_activity_at_ms: Option<i64>,
+  /// Penanda peringatan kuota sekali per siklus.
+  #[serde(default)]
+  pub quota_warned_cycle_key: Option<String>,
+  #[serde(default)]
+  pub quota_warned_level: i32,
 }
 
 fn default_unknown() -> String {
@@ -567,6 +583,9 @@ pub struct AppSettings {
   pub pause_background_connections: bool,
   #[serde(default = "default_true")]
   pub desktop_notifications: bool,
+  /// Urutan daftar akun: "manual" (bawaan) atau "activity".
+  #[serde(default = "default_manual")]
+  pub account_sort_mode: String,
   #[serde(default = "default_sync_mins")]
   pub silent_sync_interval_mins: i32,
   #[serde(default)]
@@ -588,6 +607,9 @@ fn default_shortcut() -> String {
 fn default_warm_limit() -> i32 {
   2
 }
+fn default_manual() -> String {
+  "manual".to_string()
+}
 fn default_sync_mins() -> i32 {
   15
 }
@@ -603,6 +625,7 @@ impl Default for AppSettings {
       same_proxy_warm_limit: 2,
       pause_background_connections: true,
       desktop_notifications: true,
+      account_sort_mode: default_manual(),
       silent_sync_interval_mins: 15,
       skills_watch_dir: String::new(),
       webdav: WebDavConfig::default(),

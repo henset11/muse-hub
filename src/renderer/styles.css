@@ -2775,3 +2775,44 @@ code {
   display: grid;
   place-items: center;
 }
+
+/* Paket prioritas 1: unread, urutan akun, ikatan thread grup */
+.acc-unread-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger, #d92d20);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  flex: none;
+}
+.account-sort-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+  font-size: 12px;
+  color: var(--text-sub);
+}
+.account-sort-row .select {
+  flex: 1;
+  min-width: 0;
+}
+.thread-binding-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.thread-binding-title {
+  color: var(--text-sub);
+  font-weight: 600;
+  margin-right: 2px;
+}

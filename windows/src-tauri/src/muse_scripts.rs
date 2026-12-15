@@ -208,6 +208,16 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
         const rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim()) || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim()) || '';
         const planValue = rawVal || (u.state === 'UNLIMITED' ? 'Kuota tak terbatas' : planUsedPercent !== null ? ('Terpakai ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? 'Kuota habis' : qStatus === 'LOW' ? 'Kuota menipis' : 'Kuota cukup');
         let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
+        let resetAtMs = null;
+        {
+          const rawReset = u.resetsAt ?? u.resets_at;
+          if (typeof rawReset === 'number' && rawReset > 1000000000) {
+            resetAtMs = Math.floor(rawReset > 100000000000 ? rawReset : rawReset * 1000);
+          } else if (typeof rawReset === 'string' && rawReset) {
+            const parsedReset = Date.parse(rawReset);
+            if (!Number.isNaN(parsedReset)) resetAtMs = parsedReset;
+          }
+        }
         if (!planSubtext) {
           const rawReset = u.resetsAt ?? u.resets_at;
           if (typeof rawReset === 'number' && rawReset > 1000000000) {
@@ -229,7 +239,7 @@ pub const RUNTIME_INIT_JS: &str = r####"  (() => {
           extraValue = topupVal || (extraUsedPercent !== null ? ('Terpakai ' + extraUsedPercent + '%') : null);
           extraSubtext = 'Tidak pernah kedaluwarsa';
         }
-        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
+        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent, resetAtMs };
       };
 
       const SKIP_INSPECT_KEYS = new Set([

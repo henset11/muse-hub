@@ -53,6 +53,7 @@ export interface MuseDesktopApi {
     pinned?: boolean;
   }) => Promise<ManagerSnapshot>;
   togglePinAccount: (accountId: string) => Promise<ManagerSnapshot>;
+  toggleAccountMute: (accountId: string) => Promise<ManagerSnapshot>;
   deleteAccount: (accountId: string) => Promise<ManagerSnapshot>;
   reorderAccounts: (orderedIds: string[]) => Promise<ManagerSnapshot>;
   clearAccountSession: (accountId: string) => Promise<ManagerSnapshot>;
@@ -119,6 +120,8 @@ export interface MuseDesktopApi {
     maxRelayHops: number
   ) => Promise<ManagerSnapshot>;
   startGroupNewTopic: (groupId: string, keepSharedContext: boolean) => Promise<ManagerSnapshot>;
+  /** Kosongkan ikatan thread grup saja (riwayat grup tetap); kiriman berikutnya membuka percakapan segar. */
+  resetGroupThreadBindings: (groupId: string) => Promise<ManagerSnapshot>;
   sendGroupMessage: (payload: {
     groupId: string;
     content: string;
@@ -267,6 +270,7 @@ export function createNativeMuseApi(): MuseDesktopApi {
     selectAccount: (accountId) => invoke("selectAccount", accountId),
     updateAccount: (payload) => invoke("updateAccount", payload),
     togglePinAccount: (accountId) => invoke("togglePinAccount", accountId),
+    toggleAccountMute: (accountId) => invoke("toggleAccountMute", accountId),
     deleteAccount: (accountId) => invoke("deleteAccount", accountId),
     reorderAccounts: (orderedIds) => invoke("reorderAccounts", orderedIds),
     clearAccountSession: (accountId) => invoke("clearAccountSession", accountId),
@@ -305,6 +309,7 @@ export function createNativeMuseApi(): MuseDesktopApi {
       invoke("updateGroupWorkflow", groupId, workflowMode, maxRelayHops),
     startGroupNewTopic: (groupId, keepSharedContext) =>
       invoke("startGroupNewTopic", groupId, keepSharedContext),
+    resetGroupThreadBindings: (groupId) => invoke("resetGroupThreadBindings", groupId),
     sendGroupMessage: (payload) => invoke("sendGroupMessage", payload),
     retryGroupMessage: (groupId, messageId) => invoke("retryGroupMessage", groupId, messageId),
     respondCliConfirmation: (payload) => invoke("respondCliConfirmation", payload),

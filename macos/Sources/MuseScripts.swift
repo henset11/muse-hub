@@ -245,6 +245,16 @@ enum MuseScripts {
         const rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim()) || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim()) || '';
         const planValue = rawVal || (u.state === 'UNLIMITED' ? '无限额度' : planUsedPercent !== null ? ('已使用 ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? '已用尽' : qStatus === 'LOW' ? '额度偏低' : '额度充足');
         let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
+        let resetAtMs = null;
+        {
+          const rawReset = u.resetsAt ?? u.resets_at;
+          if (typeof rawReset === 'number' && rawReset > 1000000000) {
+            resetAtMs = Math.floor(rawReset > 100000000000 ? rawReset : rawReset * 1000);
+          } else if (typeof rawReset === 'string' && rawReset) {
+            const parsedReset = Date.parse(rawReset);
+            if (!Number.isNaN(parsedReset)) resetAtMs = parsedReset;
+          }
+        }
         if (!planSubtext) {
           const rawReset = u.resetsAt ?? u.resets_at;
           if (typeof rawReset === 'number' && rawReset > 1000000000) {
@@ -266,7 +276,7 @@ enum MuseScripts {
           extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
           extraSubtext = '从不过期';
         }
-        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
+        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent, resetAtMs };
       };
 
       const SKIP_INSPECT_KEYS = new Set([

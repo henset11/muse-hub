@@ -1,8 +1,10 @@
+mod activity;
 mod crypto_backup;
 mod group_engine;
 mod manager;
 mod models;
 mod muse_scripts;
+mod notify;
 mod relay;
 mod store_crypto;
 mod updater;
@@ -46,6 +48,7 @@ fn toggle_main_window(app: &AppHandle) {
 pub fn run() {
   let app_version = env!("CARGO_PKG_VERSION").to_string();
   let mgr = Arc::new(AppManager::new(&app_version));
+  notify::register_manager(&mgr);
 
   tauri::Builder::default()
     .manage(Arc::clone(&mgr))

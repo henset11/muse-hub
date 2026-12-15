@@ -42,6 +42,8 @@ export interface QuotaDetail {
   extraValue: string | null;
   extraSubtext: string | null;
   extraUsedPercent: number | null;
+  /** Waktu reset kuota mingguan (ms epoch) bila backend menyediakannya. */
+  resetAtMs?: number | null;
 }
 
 export interface MuseAccountRecord {
@@ -64,6 +66,15 @@ export interface MuseAccountRecord {
   lastSyncedAtMs: number | null;
   pinned?: boolean;
   tags?: string[];
+  /** Bisukan notifikasi desktop untuk akun ini. */
+  notificationsMuted?: boolean;
+  /** Balasan selesai yang belum dilihat (reset saat akun dibuka). */
+  unreadCount?: number;
+  /** Aktivitas terakhir (dibuka / balasan selesai) untuk urutan aktivitas. */
+  lastActivityAtMs?: number | null;
+  /** Penanda peringatan kuota: kunci siklus + ambang tertinggi yang sudah diperingatkan. */
+  quotaWarnedCycleKey?: string | null;
+  quotaWarnedLevel?: number;
 }
 
 export interface QuickPromptRecord {
@@ -254,7 +265,8 @@ export interface GroupChatRecord {
   memberRoles: GroupMemberRole[];
   workflowMode: GroupWorkflowMode;
   maxRelayHops: number;
-  threadBindings: GroupThreadBinding[];
+  /** Windows mengirim peta "kind:id" -> URL; macOS mengirim daftar. */
+  threadBindings: GroupThreadBinding[] | Record<string, string>;
 }
 
 export interface SiteAdapterConfig {
@@ -320,6 +332,8 @@ export interface AppSettings {
   sameProxyWarmLimit?: number;
   pauseBackgroundConnections?: boolean;
   desktopNotifications?: boolean;
+  /** Urutan daftar akun: manual (bawaan) atau aktivitas terbaru. */
+  accountSortMode?: "manual" | "activity";
   silentSyncIntervalMins: number;
   skillsWatchDir: string;
   webdav: WebDavConfig;

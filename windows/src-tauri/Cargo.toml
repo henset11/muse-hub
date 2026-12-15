@@ -39,3 +39,5 @@ dirs = "5"
 # windows-sys 0.59 kompatibel dengan rust-version 1.82 di atas.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+# Toast WinRT (notifikasi desktop + klik membuka akun). Hanya Windows.
+windows = { version = "0.58", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation", "Win32_Foundation", "Win32_System_Registry", "Win32_Security", "Win32_UI_Shell"] }
