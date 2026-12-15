@@ -29,7 +29,9 @@ use crate::updater::{download_and_launch_windows_installer, fetch_latest_github_
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager};
@@ -43,6 +45,17 @@ const MAX_WARM_VIEWS: usize = 8;
 const AUTO_ROUTE_COOLDOWN_MS: i64 = 45_000;
 /// Batas waktu menunggu konfirmasi desktop untuk eksekusi CLI; lewat = ditolak.
 const CLI_CONFIRM_TIMEOUT_SECS: u64 = 300;
+/// Poll balasan anggota grup: 1334 x 450ms ≈ 10 menit. Tugas Muse bisa
+/// jauh lebih lama dari batas lama (±3 menit); balasan yang datang setelah
+/// poll berhenti tertinggal di chat pribadi dan tidak masuk grup.
+const GROUP_POLL_MAX_ITERS: usize = 1334;
+const GROUP_POLL_INTERVAL_MS: u64 = 450;
+/// Bangunkan webview anggota tiap N iterasi poll (±9 detik) agar halaman
+/// tersembunyi tidak tertidur di tengah pekerjaan.
+const GROUP_POLL_WAKE_EVERY: usize = 20;
+/// Probe kesiapan anggota sebelum kirim: 24 x 750ms ≈ 18 detik.
+const GROUP_READY_MAX_ATTEMPTS: usize = 24;
+const GROUP_READY_INTERVAL_MS: u64 = 750;
 
 /// Asal pemicu eksekusi CLI lokal dari chat grup (gerbang konfirmasi desktop).
 /// Cerminan logika bersama di src/shared/group-engine.ts.
@@ -3313,6 +3326,112 @@ impl AppManager {
     out
   }
 
+  /// Reserve anggota tujuan grup di muka (semua mode) agar webview mereka
+  /// tidak ter-evict dari warm pool (batas akun jaringan sama) dan tidak
+  /// disuspend selama pekerjaan berjalan. Setiap reserve WAJIB dipasangkan
+  /// dengan release_group_members di semua jalur keluar.
+  ///
+  /// Hitungan memakai in_flight_group_counts yang sama dengan
+  /// run_single_member_turn: reserve menaikkan hitungan, turn menaikkan
+  /// lagi lalu menurunkannya sendiri, release menurunkan sisa reserve.
+  /// Jadi busy_members baru lepas setelah keduanya selesai, tanpa
+  /// double-count yang menggantung.
+  async fn reserve_group_members(&self, keys: &[MemberKey]) {
+    if keys.is_empty() {
+      return;
+    }
+    let mut st = self.inner.lock().await;
+    for k in keys {
+      let busy_key = k.key_id();
+      *st.in_flight_group_counts.entry(busy_key.clone()).or_insert(0) += 1;
+      st.busy_members.insert(busy_key);
+    }
+  }
+
+  async fn release_group_members(&self, app: &AppHandle, keys: &[MemberKey]) {
+    if keys.is_empty() {
+      return;
+    }
+    let mut st = self.inner.lock().await;
+    for k in keys {
+      let busy_key = k.key_id();
+      if let Some(c) = st.in_flight_group_counts.get_mut(&busy_key) {
+        *c = c.saturating_sub(1);
+        if *c == 0 {
+          st.in_flight_group_counts.remove(&busy_key);
+          st.busy_members.remove(&busy_key);
+        }
+      }
+    }
+    // Terapkan ulang layout: anggota yang selesai boleh disuspend lagi
+    // sesuai pengaturan akun latar.
+    Self::apply_layout_locked(app, &mut st);
+  }
+
+  /// URL thread grup yang boleh disimpan/dinavigasikan: hanya https di
+  /// muse.ai (atau subdomainnya) dan berbentuk URL thread menurut pola
+  /// adapter, bukan halaman awal/login/pengaturan.
+  fn valid_group_thread_url(raw: &str, adapter: &SiteAdapterConfig) -> Option<String> {
+    let mut url = Url::parse(raw.trim()).ok()?;
+    if url.scheme() != "https" {
+      return None;
+    }
+    let host = url.host_str()?.to_lowercase();
+    if host != "muse.ai" && !host.ends_with(".muse.ai") {
+      return None;
+    }
+    let path = url.path().to_lowercase();
+    if path.len() <= 1
+      || path.starts_with("/login")
+      || path.starts_with("/signin")
+      || path.starts_with("/signup")
+      || path.starts_with("/auth")
+      || path.starts_with("/settings")
+      || path.starts_with("/profile")
+      || path.starts_with("/account")
+      || path.starts_with("/blocked")
+    {
+      return None;
+    }
+    if !adapter.thread_url_patterns.is_empty() {
+      let path_and_query = match url.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.clone(),
+      };
+      let is_thread = adapter
+        .thread_url_patterns
+        .iter()
+        .any(|pat| !pat.trim().is_empty() && path_and_query.contains(&pat.trim().to_lowercase()));
+      if !is_thread {
+        return None;
+      }
+    }
+    url.set_fragment(None);
+    Some(url.to_string())
+  }
+
+  fn same_group_url(a: &str, b: &str) -> bool {
+    a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
+  }
+
+  /// Simpan URL thread akun anggota untuk grup ini (kunci key_id anggota)
+  /// setelah kirim sukses. "Topik Baru" mengosongkan ikatan ini.
+  async fn capture_group_thread_binding(
+    &self,
+    group_id: &str,
+    member: &EligibleMember,
+    raw_url: &str,
+    adapter: &SiteAdapterConfig,
+  ) {
+    let Some(url) = Self::valid_group_thread_url(raw_url, adapter) else {
+      return;
+    };
+    let mut st = self.inner.lock().await;
+    if let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) {
+      g.thread_bindings.insert(member.key.key_id(), url);
+    }
+  }
+
   fn pick_auto_channel_locked(
     st: &InnerState,
     group: &GroupChatRecord,
@@ -3548,22 +3667,50 @@ impl AppManager {
     };
     let snap = self.persist_and_emit(app).await;
 
+    // Reserve semua anggota tujuan di muka untuk semua mode, agar webview
+    // mereka tidak ter-evict warm-pool / disuspend di tengah pekerjaan.
+    // Tiap spawn me-release kuncinya sendiri di semua jalur keluar.
+    let reserve_keys: Vec<MemberKey> = jobs.iter().map(|(m, _, _, _)| m.key.clone()).collect();
+    self.reserve_group_members(&reserve_keys).await;
+
     let mgr = Arc::clone(self);
     let app_c = app.clone();
     if workflow_mode == "review" && jobs.len() >= 2 {
       tauri::async_runtime::spawn(async move {
         mgr.run_review_pipeline(&app_c, &group_id, &content, jobs).await;
+        mgr.release_group_members(&app_c, &reserve_keys).await;
       });
+    } else if workflow_mode == "a2a_relay" {
+      // Estafet A2A: anggota awal yang sudah dituju dianggap visited,
+      // sama seperti macOS; @mention di balasan meneruskan ke anggota
+      // lain yang belum visited.
+      let visited = reserve_keys.clone();
+      for (member, msg_id, auto_ch, origin) in jobs {
+        let m_c = Arc::clone(&mgr);
+        let a_c = app_c.clone();
+        let gid_c = group_id.clone();
+        let raw_c = content.clone();
+        let visited_c = visited.clone();
+        let release_key = vec![member.key.clone()];
+        tauri::async_runtime::spawn(async move {
+          m_c
+            .run_a2a_chain(&a_c, &gid_c, member, &msg_id, &raw_c, &raw_c, 0, visited_c, auto_ch, origin)
+            .await;
+          m_c.release_group_members(&a_c, &release_key).await;
+        });
+      }
     } else {
       for (member, msg_id, auto_ch, origin) in jobs {
         let m_c = Arc::clone(&mgr);
         let a_c = app_c.clone();
         let gid_c = group_id.clone();
         let raw_c = content.clone();
+        let release_key = vec![member.key.clone()];
         tauri::async_runtime::spawn(async move {
           let _ = m_c
             .run_member_turn_with_failover(&a_c, &gid_c, member, &msg_id, &raw_c, None, 0, auto_ch, origin)
             .await;
+          m_c.release_group_members(&a_c, &release_key).await;
         });
       }
     }
@@ -3602,6 +3749,8 @@ impl AppManager {
       (EligibleMember { key: sender, alias }, user_content, auto_ch)
     };
     let snap = self.persist_and_emit(app).await;
+    let reserve_keys = vec![member.key.clone()];
+    self.reserve_group_members(&reserve_keys).await;
     let mgr = Arc::clone(self);
     let app_c = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -3618,6 +3767,7 @@ impl AppManager {
           CliTriggerOrigin::DesktopExplicit,
         )
         .await;
+      mgr.release_group_members(&app_c, &reserve_keys).await;
     });
     Ok(snap)
   }
@@ -3647,6 +3797,105 @@ impl AppManager {
     } else {
       self.emit_snapshot(app).await;
     }
+  }
+
+  /// Rantai Estafet A2A (port runA2aChain macOS): balasan anggota yang
+  /// menyebut @anggota lain diteruskan sebagai handoff ke anggota itu,
+  /// sampai batas maxRelayHops. Maksimal 2 tujuan per hop, anggota yang
+  /// sudah visited tidak dituju lagi. Hop lanjutan ber-origin Agent
+  /// sehingga gerbang konfirmasi CLI tetap berlaku.
+  #[allow(clippy::too_many_arguments)]
+  fn run_a2a_chain<'a>(
+    self: &'a Arc<Self>,
+    app: &'a AppHandle,
+    group_id: &'a str,
+    member: EligibleMember,
+    msg_id: &'a str,
+    raw_content: &'a str,
+    original_brief: &'a str,
+    hop_depth: i32,
+    visited: Vec<MemberKey>,
+    auto_ch: Option<String>,
+    origin: CliTriggerOrigin,
+  ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    Box::pin(async move {
+      let Some((done_member, reply)) = self
+        .run_member_turn_with_failover(app, group_id, member, msg_id, raw_content, None, hop_depth, auto_ch, origin)
+        .await
+      else {
+        return;
+      };
+      let (max_hops, eligible) = {
+        let st = self.inner.lock().await;
+        let Some(g) = st.store.group_chats.iter().find(|g| g.id == group_id) else {
+          return;
+        };
+        (g.max_relay_hops, Self::eligible_members_locked(&st, g))
+      };
+      if hop_depth >= max_hops {
+        return;
+      }
+      let parsed = parse_at_mentions(&reply, &eligible);
+      let next_keys: Vec<MemberKey> = parsed
+        .keys
+        .into_iter()
+        .filter(|k| !visited.contains(k))
+        .take(2)
+        .collect();
+      for nk in next_keys {
+        let Some(next_m) = eligible.iter().find(|m| m.key == nk).cloned() else {
+          continue;
+        };
+        let next_msg_id = uuid::Uuid::new_v4().to_string();
+        {
+          let mut st = self.inner.lock().await;
+          let Some(g) = st.store.group_chats.iter_mut().find(|g| g.id == group_id) else {
+            return;
+          };
+          g.messages.push(GroupChatMessage {
+            id: next_msg_id.clone(),
+            role: "assistant".into(),
+            sender: Some(next_m.key.clone()),
+            sender_name: next_m.alias.clone(),
+            content: String::new(),
+            created_at_ms: now_ms(),
+            status: "queued".into(),
+            targets: vec![],
+            error: None,
+            stage_label: Some(format!("Estafet A2A #{}", hop_depth + 1)),
+            hop_depth: hop_depth + 1,
+            auto_routed_channel: None,
+          });
+        }
+        self.persist_and_emit(app).await;
+        let handoff = format!(
+          "Anggota sebelumnya “{}” meneruskan estafet kepadamu:\n---\n{}\n---\nBrief/pekerjaan asli:\n{}",
+          done_member.alias,
+          reply.chars().take(3200).collect::<String>(),
+          original_brief
+        );
+        let mut next_visited = visited.clone();
+        next_visited.push(nk);
+        // Reserve anggota hop ini selama rantainya berjalan.
+        let reserve_keys = vec![next_m.key.clone()];
+        self.reserve_group_members(&reserve_keys).await;
+        self
+          .run_a2a_chain(
+            app,
+            group_id,
+            next_m,
+            &next_msg_id,
+            &handoff,
+            original_brief,
+            hop_depth + 1,
+            next_visited,
+            None,
+            CliTriggerOrigin::Agent,
+          )
+          .await;
+        self.release_group_members(app, &reserve_keys).await;
+      }
+    })
   }
 
   async fn run_review_pipeline(
@@ -3745,10 +3994,14 @@ impl AppManager {
     };
     self.persist_and_emit(app).await;
     // Pengganti failover dipilih sistem, bukan pengguna: origin agent.
-    if let Some(reply2) = self
+    // Reserve pengganti selama turn-nya agar tidak ter-evict/disuspend.
+    let reserve_keys = vec![next_m.key.clone()];
+    self.reserve_group_members(&reserve_keys).await;
+    let reply2 = self
       .run_single_member_turn(app, group_id, &next_m, msg_id, raw_content, stage_instr, hop_depth, CliTriggerOrigin::Agent)
-      .await
-    {
+      .await;
+    self.release_group_members(app, &reserve_keys).await;
+    if let Some(reply2) = reply2 {
       return Some((next_m, reply2));
     }
     None
@@ -3898,6 +4151,9 @@ impl AppManager {
       }
     }
 
+    // Pre-warm anggota: buat/bangunkan webview-nya walau halaman akun
+    // belum pernah dibuka pengguna. Reserve di muka (dispatcher) menjaga
+    // webview ini tidak ter-evict/disuspend selama pekerjaan.
     let label = match self.ensure_account_view(app, &member.key.id, false).await {
       Ok(l) => l,
       Err(e) => {
@@ -3905,8 +4161,52 @@ impl AppManager {
         return None;
       }
     };
-    let Some(wv) = app.get_webview(&label) else { return None };
+    let Some(wv) = app.get_webview(&label) else {
+      self
+        .update_msg(
+          app,
+          group_id,
+          msg_id,
+          Some("error"),
+          None,
+          Some(Some(format!(
+            "Halaman akun {} tidak tersedia; buka halaman akun itu sekali di Muse Hub, lalu coba lagi dari grup.",
+            member.alias
+          ))),
+          true,
+        )
+        .await;
+      return None;
+    };
     let _ = wv.eval("window.__museSetBgSuspended && window.__museSetBgSuspended(false);");
+    let muse_adapter = resolve_adapter_for_host(&adapter_overrides, "muse.ai");
+
+    // Ikatan thread grup: kembali ke thread yang sama di akun ini agar
+    // konteks grup tidak tercampur chat lain yang sedang terbuka.
+    let bound_url = {
+      let st = self.inner.lock().await;
+      st.store
+        .group_chats
+        .iter()
+        .find(|g| g.id == group_id)
+        .and_then(|g| g.thread_bindings.get(&member.key.key_id()).cloned())
+    }
+    .and_then(|raw| Self::valid_group_thread_url(&raw, &muse_adapter));
+    if let Some(target_url) = bound_url {
+      let current_url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+      if !Self::same_group_url(&current_url, &target_url) {
+        {
+          let mut st = self.inner.lock().await;
+          if let Some(entry) = st.warm_pool.get_mut(&member.key.id) {
+            entry.ready = false;
+          }
+        }
+        let target_json = serde_json::to_string(&target_url).unwrap_or_else(|_| "\"\"".into());
+        let _ = wv.eval(&format!("location.href = {target_json};"));
+      }
+    }
+
+    // Tunggu halaman selesai dimuat (termasuk setelah navigasi thread).
     for _ in 0..40 {
       if self.inner.lock().await.warm_pool.get(&member.key.id).map(|e| e.ready).unwrap_or(false) {
         break;
@@ -3914,20 +4214,85 @@ impl AppManager {
       tokio::time::sleep(Duration::from_millis(350)).await;
     }
 
-    let _ = Self::eval_json(&wv, muse_scripts::WAKE_GROUP_WEBVIEW_JS).await;
-    tokio::time::sleep(Duration::from_millis(380)).await;
     let host = wv.url().ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "muse.ai".into());
     let adapter = resolve_adapter_for_host(&adapter_overrides, &host);
+
+    // Verifikasi kesiapan dengan retry terbatas. Bila tidak siap, anggota
+    // ini berakhir dengan alasan jelas; anggota lain tetap jalan.
+    let readiness_js = muse_scripts::build_group_readiness_js(&adapter);
+    let mut ready = false;
+    let mut last_status = String::from("no_composer");
+    let mut last_error = String::new();
+    let mut probe_none_streak = 0;
+    for attempt in 0..GROUP_READY_MAX_ATTEMPTS {
+      let _ = wv.eval("window.__museSetBgSuspended && window.__museSetBgSuspended(false);");
+      let _ = Self::eval_json(&wv, muse_scripts::WAKE_GROUP_WEBVIEW_JS).await;
+      let probe = Self::eval_json(&wv, &readiness_js).await;
+      if probe.is_none() {
+        // Halaman tidak menjawab sama sekali; jangan tunggu penuh.
+        probe_none_streak += 1;
+        if probe_none_streak >= 6 {
+          last_status = "no_response".into();
+          last_error = "halaman akun tidak menjawab probe kesiapan".into();
+          break;
+        }
+      } else {
+        probe_none_streak = 0;
+      }
+      if let Some(v) = probe {
+        if v.get("ready").and_then(|b| b.as_bool()) == Some(true) {
+          ready = true;
+          break;
+        }
+        last_status = v.get("status").and_then(|s| s.as_str()).unwrap_or("error").to_string();
+        last_error = v.get("error").and_then(|s| s.as_str()).unwrap_or("").to_string();
+        // Login/otorisasi tidak akan beres sendiri dengan menunggu.
+        if last_status == "needs_auth" || last_status == "logged_out" {
+          break;
+        }
+      }
+      if attempt + 1 < GROUP_READY_MAX_ATTEMPTS {
+        tokio::time::sleep(Duration::from_millis(GROUP_READY_INTERVAL_MS)).await;
+      }
+    }
+    if !ready {
+      let final_st = if last_status == "needs_auth" || last_status == "logged_out" {
+        "needs_auth"
+      } else {
+        "error"
+      };
+      let detail = if last_error.trim().is_empty() {
+        "halaman akun belum siap menerima pesan grup".to_string()
+      } else {
+        last_error
+      };
+      self
+        .update_msg(
+          app,
+          group_id,
+          msg_id,
+          Some(final_st),
+          None,
+          Some(Some(format!(
+            "Akun {} belum siap: {detail}. Buka halaman akun ini sekali di Muse Hub untuk login/otorisasi atau memeriksa koneksinya, lalu coba lagi dari grup.",
+            member.alias
+          ))),
+          true,
+        )
+        .await;
+      return None;
+    }
+
     let job_id = format!("job_{}", &uuid::Uuid::new_v4().to_string()[..8]);
     let send_js = muse_scripts::build_group_send_js(&adapter, &job_id, &prompts.combined_web_prompt);
 
     let mut send_obj = Value::Null;
-    for attempt in 0..20 {
+    for attempt in 0..10 {
       if let Some(v) = Self::eval_json(&wv, &send_js).await {
         let ok = v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false);
         let st = v.get("status").and_then(|s| s.as_str()).unwrap_or("error").to_string();
         send_obj = v;
-        if ok || (st != "no_composer" && st != "retry_soon") || attempt == 19 {
+        if ok || (st != "no_composer" && st != "retry_soon") || attempt == 9 {
           break;
         }
       }
@@ -3938,20 +4303,103 @@ impl AppManager {
       let st = send_obj.get("status").and_then(|s| s.as_str()).unwrap_or("error");
       let final_st = if st == "needs_auth" || st == "logged_out" { "needs_auth" } else { "error" };
       let err = send_obj.get("error").and_then(|s| s.as_str()).unwrap_or("Gagal mengirim").to_string();
-      self.update_msg(app, group_id, msg_id, Some(final_st), None, Some(Some(err)), true).await;
+      self
+        .update_msg(
+          app,
+          group_id,
+          msg_id,
+          Some(final_st),
+          None,
+          Some(Some(format!(
+            "{err} (akun {}). Buka halaman akun ini sekali di Muse Hub, lalu coba lagi dari grup.",
+            member.alias
+          ))),
+          true,
+        )
+        .await;
+      return None;
+    }
+
+    // Verifikasi submit: send_js hanya menjadwalkan klik kirim. Pastikan
+    // pesan benar-benar terkirim (composer kosong/prompt muncul/generating)
+    // sebelum menunggu balasan; submit ulang terbatas bila belum, tanpa
+    // mengirim prompt dua kali bila sudah terkirim.
+    let submit_check_js = muse_scripts::build_group_submit_check_js(&job_id);
+    let retry_submit_js = muse_scripts::build_group_retry_submit_js(&job_id);
+    let mut submitted = false;
+    let mut submit_status = String::new();
+    let mut retries = 0;
+    for check in 0..12 {
+      tokio::time::sleep(Duration::from_millis(600)).await;
+      if let Some(v) = Self::eval_json(&wv, &submit_check_js).await {
+        if v.get("submitted").and_then(|b| b.as_bool()) == Some(true) {
+          submitted = true;
+          break;
+        }
+        submit_status = v.get("status").and_then(|s| s.as_str()).unwrap_or("").to_string();
+        if submit_status == "job_lost" {
+          break;
+        }
+      }
+      // Masa tenggang ±3,6 detik lalu ±5,4 detik: coba submit ulang.
+      // Cukup lama agar submit pertama yang lambat tidak terkirim dua kali.
+      if (check == 5 || check == 8) && retries < 2 {
+        retries += 1;
+        if let Some(v) = Self::eval_json(&wv, &retry_submit_js).await {
+          if v.get("submitted").and_then(|b| b.as_bool()) == Some(true) {
+            submitted = true;
+            break;
+          }
+          submit_status = v.get("status").and_then(|s| s.as_str()).unwrap_or("").to_string();
+          if submit_status == "composer_busy" || submit_status == "job_lost" {
+            break;
+          }
+        }
+      }
+    }
+    if !submitted {
+      let err = if submit_status == "job_lost" {
+        format!(
+          "Konteks halaman akun {} berubah setelah prompt disisipkan, jadi pengiriman tidak terverifikasi. Periksa chat pribadi akun itu; bila prompt belum terkirim, coba lagi dari grup.",
+          member.alias
+        )
+      } else if submit_status == "composer_busy" {
+        format!(
+          "Kotak chat akun {} berisi teks lain, jadi prompt grup tidak ditimpa dan belum terkirim. Kosongkan/kirim teks itu di halaman akunnya, lalu coba lagi dari grup.",
+          member.alias
+        )
+      } else {
+        format!(
+          "Prompt grup belum terverifikasi terkirim ke akun {} setelah submit ulang. Buka halaman akun ini sekali di Muse Hub, lalu coba lagi dari grup.",
+          member.alias
+        )
+      };
+      self.update_msg(app, group_id, msg_id, Some("error"), None, Some(Some(err)), true).await;
       return None;
     }
 
     {
       self.inner.lock().await.group_context_synced.insert(sync_key, fp);
     }
+    // Ikatan thread awal dari URL saat kirim sukses terverifikasi; URL
+    // thread final ditangkap lagi saat balasan selesai/timeout.
+    if let Ok(current) = wv.url() {
+      self
+        .capture_group_thread_binding(group_id, member, current.as_str(), &muse_adapter)
+        .await;
+    }
     self.update_msg(app, group_id, msg_id, Some("streaming"), Some(String::new()), Some(None), false).await;
 
     let poll_js = muse_scripts::build_group_poll_js(&adapter, &job_id, &member.alias);
     let mut last_real = String::new();
     let mut last_disp = String::new();
-    for _ in 0..400 {
-      tokio::time::sleep(Duration::from_millis(450)).await;
+    for iter in 0..GROUP_POLL_MAX_ITERS {
+      tokio::time::sleep(Duration::from_millis(GROUP_POLL_INTERVAL_MS)).await;
+      // Jaga halaman tersembunyi tetap hidup selama menunggu balasan.
+      if iter % GROUP_POLL_WAKE_EVERY == GROUP_POLL_WAKE_EVERY - 1 {
+        let _ = wv.eval("window.__museSetBgSuspended && window.__museSetBgSuspended(false);");
+        let _ = Self::eval_json(&wv, muse_scripts::WAKE_GROUP_WEBVIEW_JS).await;
+      }
       let Some(p) = Self::eval_json(&wv, &poll_js).await else { continue };
       let state = p.get("state").and_then(|s| s.as_str()).unwrap_or("streaming");
       let transient = p.get("transient").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -3969,20 +4417,48 @@ impl AppManager {
         }
       } else if state == "done" {
         let final_txt = if !txt.is_empty() { txt } else { last_real };
+        if let Ok(current) = wv.url() {
+          self
+            .capture_group_thread_binding(group_id, member, current.as_str(), &muse_adapter)
+            .await;
+        }
         self.update_msg(app, group_id, msg_id, Some("done"), Some(final_txt.clone()), Some(None), true).await;
         return Some(final_txt);
       } else {
         let final_st = if state == "needs_auth" { "needs_auth" } else { "error" };
         let err = p.get("error").and_then(|s| s.as_str()).unwrap_or("Balasan tidak normal").to_string();
+        if let Ok(current) = wv.url() {
+          self
+            .capture_group_thread_binding(group_id, member, current.as_str(), &muse_adapter)
+            .await;
+        }
         self.update_msg(app, group_id, msg_id, Some(final_st), Some(last_real), Some(Some(err)), true).await;
         return None;
       }
+    }
+    if let Ok(current) = wv.url() {
+      self
+        .capture_group_thread_binding(group_id, member, current.as_str(), &muse_adapter)
+        .await;
     }
     if !last_real.is_empty() {
       self.update_msg(app, group_id, msg_id, Some("done"), Some(last_real.clone()), Some(None), true).await;
       return Some(last_real);
     }
-    self.update_msg(app, group_id, msg_id, Some("error"), Some(String::new()), Some(Some("Waktu tunggu balasan habis".into())), true).await;
+    self
+      .update_msg(
+        app,
+        group_id,
+        msg_id,
+        Some("error"),
+        Some(String::new()),
+        Some(Some(format!(
+          "Waktu tunggu balasan akun {} habis (±10 menit). Balasan mungkin masih muncul di chat pribadi akun itu; buka halaman akunnya untuk memeriksa, atau coba lagi dari grup.",
+          member.alias
+        ))),
+        true,
+      )
+      .await;
     None
   }
 

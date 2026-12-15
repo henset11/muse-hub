@@ -1010,6 +1010,122 @@ pub const WAKE_GROUP_WEBVIEW_JS: &str = r####"  (() => {
     }
   })();"####;
 
+/// Probe kesiapan anggota grup sebelum prompt disuntikkan: composer ada,
+/// tidak di halaman login, tidak ada prompt otorisasi, dan tidak sedang
+/// menyambungkan. Host mengulang probe ini terbatas lalu memberi error
+/// yang jelas, alih-alih mengirim ke halaman yang belum siap.
+pub fn build_group_readiness_js(adapter: &SiteAdapterConfig) -> String {
+  let a_json = serde_json::to_string(adapter).unwrap_or_else(|_| "{}".into());
+  r####"    (() => {
+      try {
+        const adapter = __ADAPTER__;
+        const path = (location.pathname || '').toLowerCase();
+        const isVis = (el, minW = 16, minH = 12) => {
+          if (!el || !el.isConnected) return false;
+          const r = el.getBoundingClientRect();
+          if (r.width < minW || r.height < minH) return false;
+          let cur = el;
+          for (let d = 0; cur && cur.nodeType === 1 && d < 8; d++) {
+            try {
+              const st = getComputedStyle(cur);
+              if (st.display === 'none' || st.visibility === 'hidden') return false;
+              const op = parseFloat(st.opacity);
+              if (!Number.isNaN(op) && op < 0.05) return false;
+            } catch (_) {}
+            cur = cur.parentElement;
+          }
+          return true;
+        };
+        const out = (ready, status, error) => JSON.stringify({ ready, status, error, url: location.href });
+        if (window.__museAutoApprove === true && typeof window.__museScanAutoApprove === 'function') {
+          if (window.__museScanAutoApprove()) return out(false, 'retry_soon', '');
+        }
+        if ((typeof window.__museHasPendingApproval === 'function' && window.__museHasPendingApproval())
+            || (typeof window.__museFindAuthPrompt === 'function' && window.__museFindAuthPrompt())) {
+          return out(false, 'needs_auth', 'Konfirmasi otorisasi terdeteksi di halaman akun ini');
+        }
+        let hasLoginForm = false;
+        for (const inp of document.querySelectorAll('input[type="password"], input[type="email"]')) {
+          if (isVis(inp, 40, 18)) { hasLoginForm = true; break; }
+        }
+        if ((window.__museAuthCheck && window.__museAuthCheck.status === 'invalid')
+            || hasLoginForm || /^\/(login|signin|signup|auth)\b/.test(path)) {
+          return out(false, 'logged_out', 'Status login akun ini sudah tidak berlaku');
+        }
+        const isUsableComposer = (el) => {
+          if (!el || el.disabled || el.readOnly) return false;
+          if (el.getAttribute('aria-disabled') === 'true') return false;
+          if (el.getAttribute('contenteditable') === 'false') return false;
+          const type = (el.getAttribute('type') || '').toLowerCase();
+          if (type === 'hidden' || type === 'password' || type === 'email' || type === 'search') return false;
+          const ph = ((el.getAttribute('placeholder') || el.getAttribute('aria-label') || '') + '').toLowerCase();
+          if (/\b(search|filter)\b|cari|saring|搜索|筛选/.test(ph)) return false;
+          return isVis(el, 80, 16);
+        };
+        let hasComposer = false;
+        for (const sel of (adapter.composerSelectors || [])) {
+          if (!sel) continue;
+          try {
+            if (Array.from(document.querySelectorAll(sel)).some(isUsableComposer)) { hasComposer = true; break; }
+          } catch (_) {}
+        }
+        if (!hasComposer) {
+          hasComposer = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]'))
+            .some((el) => isUsableComposer(el) && isVis(el, 100, 16));
+        }
+        const bodyTxt = (document.body && document.body.innerText) || '';
+        const connecting = /(?:正在连接|Sedang menyambungkan|连接中|Menyambungkan|Connecting|Reconnecting|Menyambung ulang|离线|Luring|重连中)/i.test(bodyTxt.slice(0, 600));
+        if (/^\/blocked\b/.test(path)) {
+          return out(false, 'page_error', 'Halaman akun ini terblokir');
+        }
+        if (!hasComposer) {
+          return out(false, connecting ? 'connecting' : 'no_composer',
+            connecting ? 'Halaman akun ini masih menyambungkan' : 'Kotak input chat belum ditemukan di halaman akun ini');
+        }
+        if (connecting) {
+          return out(false, 'connecting', 'Halaman akun ini masih menyambungkan');
+        }
+        return out(true, 'ready', '');
+      } catch (err) {
+        return JSON.stringify({ ready: false, status: 'error', error: String(err && (err.message || err)), url: location.href });
+      }
+    })();"####.replace("__ADAPTER__", &a_json)
+}
+
+/// Cek apakah prompt grup benar-benar terkirim (lihat jobRec.checkSubmitted
+/// di build_group_send_js). job_lost = konteks halaman berubah/dimuat ulang.
+pub fn build_group_submit_check_js(job_id: &str) -> String {
+  let j_json = serde_json::to_string(job_id).unwrap_or_else(|_| "\"\"".into());
+  r####"    (() => {
+      try {
+        const job = window.__museGroupJobs && window.__museGroupJobs[__JOB_ID__];
+        if (!job || typeof job.checkSubmitted !== 'function') {
+          return JSON.stringify({ submitted: false, status: 'job_lost', url: location.href });
+        }
+        return JSON.stringify(job.checkSubmitted());
+      } catch (err) {
+        return JSON.stringify({ submitted: false, status: 'error', error: String(err && (err.message || err)), url: location.href });
+      }
+    })();"####.replace("__JOB_ID__", &j_json)
+}
+
+/// Submit ulang prompt grup yang belum terkirim (lihat jobRec.retrySubmit).
+/// Aman dari duplikat: tidak berjalan bila tanda terkirim sudah terlihat.
+pub fn build_group_retry_submit_js(job_id: &str) -> String {
+  let j_json = serde_json::to_string(job_id).unwrap_or_else(|_| "\"\"".into());
+  r####"    (() => {
+      try {
+        const job = window.__museGroupJobs && window.__museGroupJobs[__JOB_ID__];
+        if (!job || typeof job.retrySubmit !== 'function') {
+          return JSON.stringify({ submitted: false, retried: false, status: 'job_lost', url: location.href });
+        }
+        return JSON.stringify(job.retrySubmit());
+      } catch (err) {
+        return JSON.stringify({ submitted: false, retried: false, status: 'error', error: String(err && (err.message || err)), url: location.href });
+      }
+    })();"####.replace("__JOB_ID__", &j_json)
+}
+
 pub const EXPORT_CONVERSATION_JS: &str = r####"  (() => {
     try {
       const nodes = Array.from(document.querySelectorAll('[data-message-author-role], [data-testid*="message" i], article'));
@@ -1325,6 +1441,7 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
         } catch (_) {}
         window.__museGroupJobs[jobId] = jobRec;
 
+        const fillComposer = () => {
         composer.focus();
         if (composer.tagName === 'TEXTAREA' || composer.tagName === 'INPUT') {
           const tracker = composer._valueTracker;
@@ -1353,6 +1470,13 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
             try { composer.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: promptText })); } catch (_) { composer.dispatchEvent(new Event('input', { bubbles: true })); }
           }
         }
+        };
+        fillComposer();
+        // Catat apakah prompt benar-benar masuk ke composer; dipakai
+        // verifikasi submit agar composer kosong tidak disalahartikan
+        // sebagai "sudah terkirim" bila penyisipan gagal.
+        jobRec.composerFilled = ((composer.value || composer.innerText || '').trim().length
+          >= Math.min(20, promptText.trim().length));
 
         const isUsableSendBtn = (b) => {
           if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
@@ -1443,6 +1567,58 @@ pub fn build_group_send_js(adapter: &SiteAdapterConfig, job_id: &str, prompt_tex
             submitClicked = true;
             dispatchEnter();
           } catch (_) {}
+        };
+        // Verifikasi submit untuk bridge grup: send_js sendiri hanya
+        // menjadwalkan klik kirim, jadi host memeriksa lewat closure ini
+        // apakah pesan benar-benar terkirim sebelum mulai menunggu balasan.
+        const countOccurrences = (hay, needle) => (needle ? hay.split(needle).length - 1 : 0);
+        jobRec.checkSubmitted = () => {
+          const bodyTxt = (document.body && document.body.innerText) || '';
+          const rem = ((composer.value || composer.innerText || '') + '').trim();
+          // Teks prompt yang masih di composer ikut terbaca di innerText
+          // body (contenteditable); jangan hitung itu sebagai pesan terkirim.
+          const promptVisible = Boolean(
+            (promptHead && countOccurrences(bodyTxt, promptHead)
+              > baselineHeadCount + (rem.includes(promptHead) ? 1 : 0))
+            || (promptNeedle && countOccurrences(bodyTxt, promptNeedle)
+              > baselineNeedleCount + (rem.includes(promptNeedle) ? 1 : 0))
+          );
+          const busyInBody = (bodyTxt.match(busyRe) || []).length;
+          const busyInComposer = (rem.match(busyRe) || []).length;
+          let generating = (busyInBody - busyInComposer > baselineBodyBusyCount);
+          if (!generating) {
+            const stopBtns = document.querySelectorAll('button[aria-label*="Berhenti" i], button[aria-label*="Stop" i], button[aria-label*="停止"], button[data-testid*="stop" i]');
+            for (const b of stopBtns) { if (isVis(b, 12, 12) && !b.disabled) { generating = true; break; } }
+          }
+          const composerEmpty = rem.length === 0;
+          const composerHasPrompt = rem.length >= Math.min(20, promptText.trim().length)
+            && Boolean((promptHead && rem.includes(promptHead)) || promptText.includes(rem.slice(0, 40)));
+          return {
+            submitted: Boolean(promptVisible || generating || (composerEmpty && jobRec.composerFilled)),
+            promptVisible, generating, composerEmpty, composerHasPrompt,
+            url: location.href,
+          };
+        };
+        // Submit ulang terbatas dan aman dari duplikat: hanya berjalan bila
+        // checkSubmitted belum melihat tanda terkirim. Composer yang berisi
+        // teks lain tidak ditimpa.
+        jobRec.retrySubmit = () => {
+          const chk = jobRec.checkSubmitted();
+          if (chk.submitted) return Object.assign({}, chk, { retried: false });
+          if (!chk.composerHasPrompt && !chk.composerEmpty) {
+            return Object.assign({}, chk, { retried: false, status: 'composer_busy' });
+          }
+          if (chk.composerEmpty) {
+            fillComposer();
+            jobRec.composerFilled = ((composer.value || composer.innerText || '').trim().length
+              >= Math.min(20, promptText.trim().length));
+            if (!jobRec.composerFilled) {
+              return Object.assign({}, jobRec.checkSubmitted(), { retried: false, status: 'fill_failed' });
+            }
+          }
+          submitClicked = false;
+          trySubmit(0);
+          return Object.assign({}, chk, { retried: true });
         };
         Promise.resolve().then(() => { setTimeout(() => trySubmit(0), 60); });
         return JSON.stringify({ ok: true, status: 'sent', error: '' });
